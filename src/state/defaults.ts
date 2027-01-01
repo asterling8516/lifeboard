@@ -144,6 +144,17 @@ export function createDefaultConfig(): AppConfig {
       dockAutoCollapse: true,
       dockPinned: false,
     },
+    sync: {
+      provider: 'none',
+      autoSync: true,
+      syncSecrets: false,
+      syncWindowSettings: false,
+      folderPath: '',
+      gistId: '',
+      webdavUrl: '',
+      webdavUsername: '',
+      deviceName: '',
+    },
     pages: [
       {
         id: 'page-home',

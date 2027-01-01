@@ -13,7 +13,10 @@ export type SecretKey =
   | 'googleSearchApiKey'
   | 'googleSearchCx'
   | 'audiobookshelfToken'
-  | 'n8nApiKey';
+  | 'n8nApiKey'
+  | 'syncPassphrase'
+  | 'syncGistToken'
+  | 'syncWebdavPassword';
 
 interface StoredSecretsFile {
   encrypted: boolean;
@@ -121,4 +124,35 @@ export function getSecretsStatus(): Record<string, boolean> {
     status[k] = Boolean(v && v.trim().length > 0);
   }
   return status;
+}
+
+const LOCAL_ONLY_SECRET_KEYS = new Set([
+  'syncPassphrase',
+  'syncGistToken',
+  'syncWebdavPassword',
+]);
+
+export function getSyncableSecrets(): Record<string, string> {
+  const map = readSecretsMap();
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (!LOCAL_ONLY_SECRET_KEYS.has(k) && v && v.trim()) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export function applySyncedSecrets(incoming: Record<string, string>): number {
+  const map = readSecretsMap();
+  let count = 0;
+  for (const [k, v] of Object.entries(incoming)) {
+    if (LOCAL_ONLY_SECRET_KEYS.has(k)) continue;
+    if (typeof v === 'string' && v.trim()) {
+      map[k] = v.trim();
+      count++;
+    }
+  }
+  writeSecretsMap(map);
+  return count;
 }

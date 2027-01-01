@@ -259,6 +259,34 @@ const browserFallback: LifeboardBridge = {
   onUpdaterStateChange() {
     return () => {};
   },
+  async pickSyncFolder() {
+    return null;
+  },
+  async pushSync() {
+    return {
+      ok: false,
+      timestamp: new Date().toISOString(),
+      message: 'Cloud Sync requires the Electron desktop app.',
+    };
+  },
+  async pullSync() {
+    return {
+      ok: false,
+      timestamp: new Date().toISOString(),
+      message: 'Cloud Sync requires the Electron desktop app.',
+    };
+  },
+  async smartSync() {
+    return {
+      ok: false,
+      timestamp: new Date().toISOString(),
+      message: 'Cloud Sync requires the Electron desktop app.',
+    };
+  },
+  async watchSyncFolder() {},
+  onSyncExternalFolderChange() {
+    return () => {};
+  },
 };
 
 export const bridge: LifeboardBridge = window.lifeboard ?? browserFallback;

@@ -131,6 +131,23 @@ const api = {
       ipcRenderer.removeListener('updater:stateChanged', listener);
     };
   },
+
+  // Cross-Device Sync
+  pickSyncFolder: () => ipcRenderer.invoke('sync:pickFolder'),
+  pushSync: (params: { settings: unknown; localConfig: unknown }) =>
+    ipcRenderer.invoke('sync:push', params),
+  pullSync: (params: { settings: unknown; localConfig: unknown }) =>
+    ipcRenderer.invoke('sync:pull', params),
+  smartSync: (params: { settings: unknown; localConfig: unknown; localUpdatedAt?: string }) =>
+    ipcRenderer.invoke('sync:smart', params),
+  watchSyncFolder: (folderPath: string) => ipcRenderer.invoke('sync:watchFolder', folderPath),
+  onSyncExternalFolderChange: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on('sync:externalFolderChange', listener);
+    return () => {
+      ipcRenderer.removeListener('sync:externalFolderChange', listener);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('lifeboard', api);

@@ -19,6 +19,8 @@ import type {
   DockRuntimeState,
   LifeboardAiAction,
   ObsidianWidgetConfig,
+  SyncSettingsConfig,
+  SyncStatusResult,
   TaskItem,
   TaskPriority,
   TasksWidgetConfig,
@@ -80,7 +82,12 @@ function DashboardAppInner(): React.ReactElement {
     canAutoInstall: false,
   });
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [lastSyncResult, setLastSyncResult] = useState<SyncStatusResult | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const syncPushTimerRef = useRef<number | null>(null);
+  const skipNextAutoPushRef = useRef(false);
+  const startupSyncedRef = useRef(false);
   const configRef = useRef<AppConfig>(config);
   configRef.current = config;
 
@@ -129,6 +136,10 @@ function DashboardAppInner(): React.ReactElement {
               ...fallback.window,
               ...(saved.window ?? {}),
             },
+            sync: {
+              ...fallback.sync,
+              ...(saved.sync ?? {}),
+            },
           });
           if (saved.window) {
             bridge.applyWindowSettings({ ...fallback.window, ...saved.window }).then(setDockState).catch(() => {});
@@ -138,17 +149,128 @@ function DashboardAppInner(): React.ReactElement {
       .finally(() => setLoaded(true));
   }, []);
 
-  // Debounced auto-save whenever config changes
+  // Helper to run smart / push / pull sync safely
+  const runSyncAction = useCallback(async (action: 'smart' | 'push' | 'pull') => {
+    const current = configRef.current;
+    if (current.sync.provider === 'none') return;
+    setSyncBusy(true);
+    try {
+      const res =
+        action === 'push'
+          ? await bridge.pushSync({ settings: current.sync, localConfig: current })
+          : action === 'pull'
+            ? await bridge.pullSync({ settings: current.sync, localConfig: current })
+            : await bridge.smartSync({
+                settings: current.sync,
+                localConfig: current,
+                localUpdatedAt: current.updatedAt,
+              });
+
+      setLastSyncResult(res);
+
+      if (res.ok) {
+        if (res.direction === 'pull' && res.remoteConfig) {
+          skipNextAutoPushRef.current = true;
+          const fallback = createDefaultConfig();
+          setConfig({
+            ...fallback,
+            ...res.remoteConfig,
+            theme: {
+              ...fallback.theme,
+              ...res.remoteConfig.theme,
+              customColors: {
+                ...fallback.theme.customColors,
+                ...(res.remoteConfig.theme?.customColors ?? {}),
+              },
+            },
+            ai: {
+              ...fallback.ai,
+              ...(res.remoteConfig.ai ?? {}),
+              models: { ...fallback.ai.models, ...(res.remoteConfig.ai?.models ?? {}) },
+            },
+            window: {
+              ...fallback.window,
+              ...(res.remoteConfig.window ?? current.window),
+            },
+            sync: {
+              ...current.sync,
+              ...(res.gistId ? { gistId: res.gistId } : {}),
+              lastSyncedAt: res.timestamp,
+            },
+          });
+        } else {
+          skipNextAutoPushRef.current = true;
+          setConfig((prev) => ({
+            ...prev,
+            sync: {
+              ...prev.sync,
+              ...(res.gistId ? { gistId: res.gistId } : {}),
+              lastSyncedAt: res.timestamp,
+            },
+          }));
+        }
+      }
+    } catch (err) {
+      setLastSyncResult({
+        ok: false,
+        timestamp: new Date().toISOString(),
+        message: err instanceof Error ? err.message : 'Sync failed',
+      });
+    } finally {
+      setSyncBusy(false);
+    }
+  }, []);
+
+  // Auto-sync once on startup when configured
+  useEffect(() => {
+    if (!loaded || startupSyncedRef.current) return;
+    startupSyncedRef.current = true;
+    if (config.sync.provider !== 'none' && config.sync.autoSync) {
+      void runSyncAction('smart');
+    }
+  }, [loaded, config.sync.provider, config.sync.autoSync, runSyncAction]);
+
+  // Live file watcher for Synced Folder mode
+  useEffect(() => {
+    if (!loaded) return;
+    if (config.sync.provider === 'folder' && config.sync.folderPath.trim()) {
+      void bridge.watchSyncFolder(config.sync.folderPath.trim());
+    } else {
+      void bridge.watchSyncFolder('');
+    }
+    return bridge.onSyncExternalFolderChange(() => {
+      if (configRef.current.sync.provider === 'folder' && configRef.current.sync.autoSync) {
+        void runSyncAction('pull');
+      }
+    });
+  }, [loaded, config.sync.provider, config.sync.folderPath, runSyncAction]);
+
+  // Debounced auto-save locally + debounced background auto-push to sync provider
   useEffect(() => {
     if (!loaded) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
-      void bridge.saveConfig(config);
+      const stamped: AppConfig = {
+        ...config,
+        updatedAt: new Date().toISOString(),
+      };
+      void bridge.saveConfig(stamped);
     }, 300);
+
+    if (skipNextAutoPushRef.current) {
+      skipNextAutoPushRef.current = false;
+    } else if (config.sync.provider !== 'none' && config.sync.autoSync) {
+      if (syncPushTimerRef.current) window.clearTimeout(syncPushTimerRef.current);
+      syncPushTimerRef.current = window.setTimeout(() => {
+        void runSyncAction('push');
+      }, 3500);
+    }
+
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (syncPushTimerRef.current) window.clearTimeout(syncPushTimerRef.current);
     };
-  }, [config, loaded]);
+  }, [config, loaded, runSyncAction]);
 
   // Apply dynamic theme CSS custom properties and color-scheme cleanly
   useEffect(() => {
@@ -344,6 +466,14 @@ function DashboardAppInner(): React.ReactElement {
     setConfig((prev) => ({
       ...prev,
       ai: { ...prev.ai, ...partial },
+    }));
+  };
+
+  const handleUpdateSync = (partial: Partial<SyncSettingsConfig>) => {
+    skipNextAutoPushRef.current = true;
+    setConfig((prev) => ({
+      ...prev,
+      sync: { ...prev.sync, ...partial },
     }));
   };
 
@@ -760,6 +890,8 @@ function DashboardAppInner(): React.ReactElement {
             alwaysOnTop={config.window.alwaysOnTop}
             isMaximized={dockState.isMaximized}
             updater={updater}
+            syncEnabled={config.sync.provider !== 'none'}
+            syncBusy={syncBusy}
             onSelectPage={(pageId) => setConfig((prev) => ({ ...prev, activePageId: pageId }))}
             onAddPage={handleAddPage}
             onRenamePage={handleRenamePage}
@@ -779,6 +911,7 @@ function DashboardAppInner(): React.ReactElement {
                 handleDownloadUpdate();
               }
             }}
+            onQuickSync={() => void runSyncAction('smart')}
           />
 
           <main className="dashboard-main">
@@ -867,12 +1000,16 @@ function DashboardAppInner(): React.ReactElement {
         onClose={() => setCustomizeOpen(false)}
         config={config}
         updater={updater}
+        syncBusy={syncBusy}
+        lastSyncResult={lastSyncResult}
         onCheckForUpdates={handleCheckForUpdates}
         onDownloadUpdate={handleDownloadUpdate}
         onInstallUpdate={handleInstallUpdate}
         onUpdateTheme={handleUpdateTheme}
         onUpdateAi={handleUpdateAi}
         onUpdateWindow={handleUpdateWindow}
+        onUpdateSync={handleUpdateSync}
+        onRunSync={(action) => void runSyncAction(action)}
         onImportConfig={(imported) => setConfig(imported)}
         onResetDefaults={() => setConfig(createDefaultConfig())}
       />

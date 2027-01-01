@@ -286,13 +286,40 @@ export interface UpdaterState {
   error?: string;
 }
 
+export type SyncProviderType = 'none' | 'folder' | 'github-gist' | 'webdav';
+
+export interface SyncSettingsConfig {
+  provider: SyncProviderType;
+  autoSync: boolean;
+  syncSecrets: boolean;
+  syncWindowSettings: boolean;
+  folderPath: string;
+  gistId: string;
+  webdavUrl: string;
+  webdavUsername: string;
+  deviceName: string;
+  lastSyncedAt?: string;
+}
+
+export interface SyncStatusResult {
+  ok: boolean;
+  direction?: 'push' | 'pull' | 'noop';
+  timestamp: string;
+  message: string;
+  gistId?: string;
+  secretsSynced?: number;
+  remoteConfig?: AppConfig;
+}
+
 export interface AppConfig {
   version: number;
+  updatedAt?: string;
   activePageId: string;
   pages: DashboardPage[];
   theme: ThemeConfig;
   ai: AiGlobalSettings;
   window: WindowSettingsConfig;
+  sync: SyncSettingsConfig;
 }
 
 export interface WidgetContextSnapshot {
@@ -764,6 +791,24 @@ export interface LifeboardBridge {
   downloadUpdate: () => Promise<UpdaterState>;
   installUpdateNow: () => Promise<void>;
   onUpdaterStateChange: (cb: (state: UpdaterState) => void) => () => void;
+
+  // Cross-Device Sync
+  pickSyncFolder: () => Promise<string | null>;
+  pushSync: (params: {
+    settings: SyncSettingsConfig;
+    localConfig: AppConfig;
+  }) => Promise<SyncStatusResult>;
+  pullSync: (params: {
+    settings: SyncSettingsConfig;
+    localConfig: AppConfig;
+  }) => Promise<SyncStatusResult>;
+  smartSync: (params: {
+    settings: SyncSettingsConfig;
+    localConfig: AppConfig;
+    localUpdatedAt?: string;
+  }) => Promise<SyncStatusResult>;
+  watchSyncFolder: (folderPath: string) => Promise<void>;
+  onSyncExternalFolderChange: (cb: () => void) => () => void;
 }
 
 declare global {

@@ -4,10 +4,15 @@ import {
   ArrowDownCircle,
   Bot,
   CheckCircle2,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
   Download,
   ExternalLink,
+  FolderOpen,
   Image,
   KeyRound,
+  Lock,
   Palette,
   RefreshCw,
   RotateCcw,
@@ -22,6 +27,9 @@ import type {
   AiProvider,
   AppConfig,
   BackgroundStyle,
+  SyncProviderType,
+  SyncSettingsConfig,
+  SyncStatusResult,
   ThemeConfig,
   UpdaterState,
   WindowSettingsConfig,
@@ -33,12 +41,16 @@ interface CustomizeModalProps {
   onClose: () => void;
   config: AppConfig;
   updater: UpdaterState;
+  syncBusy: boolean;
+  lastSyncResult: SyncStatusResult | null;
   onCheckForUpdates: () => void;
   onDownloadUpdate: () => void;
   onInstallUpdate: () => void;
   onUpdateTheme: (partial: Partial<ThemeConfig>) => void;
   onUpdateAi: (partial: Partial<AiGlobalSettings>) => void;
   onUpdateWindow: (partial: Partial<WindowSettingsConfig>) => void;
+  onUpdateSync: (partial: Partial<SyncSettingsConfig>) => void;
+  onRunSync: (action: 'smart' | 'push' | 'pull') => void;
   onImportConfig: (imported: AppConfig) => void;
   onResetDefaults: () => void;
 }
@@ -59,16 +71,20 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
   onClose,
   config,
   updater,
+  syncBusy,
+  lastSyncResult,
   onCheckForUpdates,
   onDownloadUpdate,
   onInstallUpdate,
   onUpdateTheme,
   onUpdateAi,
   onUpdateWindow,
+  onUpdateSync,
+  onRunSync,
   onImportConfig,
   onResetDefaults,
 }) => {
-  const [tab, setTab] = useState<'appearance' | 'layout' | 'ai' | 'backup'>('appearance');
+  const [tab, setTab] = useState<'appearance' | 'layout' | 'ai' | 'sync' | 'backup'>('appearance');
   const [secretStatus, setSecretStatus] = useState<Record<string, boolean>>({});
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
   const [secretNotice, setSecretNotice] = useState<string>('');
@@ -140,7 +156,7 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
     }
   };
 
-  const { theme, ai, window: win } = config;
+  const { theme, ai, window: win, sync } = config;
   const customColors = theme.customColors;
 
   const updateCustomColor = (
@@ -205,6 +221,16 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
           >
             <Bot size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
             AI & API Keys
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'sync'}
+            className={`seg-tab${tab === 'sync' ? ' active' : ''}`}
+            onClick={() => setTab('sync')}
+          >
+            <Cloud size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+            Cloud Sync
           </button>
           <button
             type="button"
@@ -813,6 +839,349 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                 </div>
               </div>
             ))}
+          </div>
+        ) : null}
+
+        {tab === 'sync' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {secretNotice ? (
+              <div className="status-inline ok">
+                <CheckCircle2 size={14} />
+                <span>{secretNotice}</span>
+              </div>
+            ) : null}
+
+            {lastSyncResult ? (
+              <div className={`status-inline ${lastSyncResult.ok ? 'ok' : 'error'}`}>
+                {lastSyncResult.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+                <span>
+                  {lastSyncResult.message} ({new Date(lastSyncResult.timestamp).toLocaleTimeString()})
+                </span>
+              </div>
+            ) : null}
+
+            {/* Provider Selector */}
+            <div>
+              <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                Choose How to Sync Between Desktop &amp; Laptop
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
+                  gap: 10,
+                }}
+              >
+                {(
+                  [
+                    {
+                      id: 'none',
+                      name: 'Local Only (Off)',
+                      desc: 'Store configuration solely on this device.',
+                    },
+                    {
+                      id: 'github-gist',
+                      name: 'Private GitHub Gist',
+                      desc: 'Built-in cloud sync via a private Gist on your GitHub account.',
+                    },
+                    {
+                      id: 'folder',
+                      name: 'Synced Cloud Folder',
+                      desc: 'Sync via OneDrive, Google Drive, Dropbox, or Syncthing with live reload.',
+                    },
+                    {
+                      id: 'webdav',
+                      name: 'WebDAV Server',
+                      desc: 'Optional generic WebDAV endpoint (Nextcloud, OwnCloud, Fastmail, NAS).',
+                    },
+                  ] as Array<{ id: SyncProviderType; name: string; desc: string }>
+                ).map((opt) => {
+                  const active = sync.provider === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="item-card clickable"
+                      onClick={() => onUpdateSync({ provider: opt.id })}
+                      style={{
+                        textAlign: 'left',
+                        borderColor: active ? 'var(--accent)' : undefined,
+                        background: active ? 'var(--accent-soft)' : undefined,
+                      }}
+                    >
+                      <div style={{ fontWeight: 650, fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                        {opt.name}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+                        {opt.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Provider-specific settings */}
+            {sync.provider === 'github-gist' ? (
+              <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="field-row">
+                  <span style={{ fontWeight: 600, fontSize: '0.86rem' }}>
+                    GitHub Personal Access Token (needs <code>gist</code> scope)
+                  </span>
+                  <span className="pill">
+                    {secretStatus.syncGistToken || secretStatus.githubToken ? 'Token Ready' : 'Not set'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="password"
+                    className="input"
+                    placeholder={
+                      secretStatus.syncGistToken
+                        ? 'Enter new Gist token to replace or leave blank & click Clear'
+                        : secretStatus.githubToken
+                          ? 'Optional: will reuse your GitHub Token, or paste a dedicated gist PAT here'
+                          : 'ghp_... or github_pat_...'
+                    }
+                    value={secretDrafts.syncGistToken ?? ''}
+                    onChange={(e) =>
+                      setSecretDrafts((prev) => ({ ...prev, syncGistToken: e.target.value }))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => saveSecretKey('syncGistToken', 'GitHub Gist Sync Token')}
+                  >
+                    {secretDrafts.syncGistToken?.trim() ? 'Save' : 'Clear'}
+                  </button>
+                </div>
+
+                <label className="field-label">
+                  Private Gist ID (optional — auto-created &amp; auto-discovered on first sync)
+                  <input
+                    className="input"
+                    placeholder="Auto-detected from your GitHub account"
+                    value={sync.gistId}
+                    onChange={(e) => onUpdateSync({ gistId: e.target.value })}
+                  />
+                </label>
+              </div>
+            ) : null}
+
+            {sync.provider === 'folder' ? (
+              <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>
+                  Synced Folder (OneDrive, Google Drive, Dropbox, Syncthing, iCloud)
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="input"
+                    placeholder="Choose a folder synced between your desktop and laptop..."
+                    value={sync.folderPath}
+                    onChange={(e) => onUpdateSync({ folderPath: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={async () => {
+                      const picked = await bridge.pickSyncFolder();
+                      if (picked) onUpdateSync({ folderPath: picked });
+                    }}
+                  >
+                    <FolderOpen size={14} /> Browse
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {sync.provider === 'webdav' ? (
+              <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>WebDAV Endpoint Settings</div>
+                <label className="field-label">
+                  WebDAV Folder URL
+                  <input
+                    className="input"
+                    placeholder="https://cloud.example.com/remote.php/dav/files/user/Lifeboard"
+                    value={sync.webdavUrl}
+                    onChange={(e) => onUpdateSync({ webdavUrl: e.target.value })}
+                  />
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label className="field-label">
+                    Username
+                    <input
+                      className="input"
+                      placeholder="username"
+                      value={sync.webdavUsername}
+                      onChange={(e) => onUpdateSync({ webdavUsername: e.target.value })}
+                    />
+                  </label>
+                  <div className="field-label">
+                    <div className="field-row">
+                      <span>App Password</span>
+                      <span className="pill">{secretStatus.syncWebdavPassword ? 'Saved' : 'Not set'}</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        type="password"
+                        className="input"
+                        placeholder="Password"
+                        value={secretDrafts.syncWebdavPassword ?? ''}
+                        onChange={(e) =>
+                          setSecretDrafts((prev) => ({ ...prev, syncWebdavPassword: e.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => saveSecretKey('syncWebdavPassword', 'WebDAV Password')}
+                      >
+                        {secretDrafts.syncWebdavPassword?.trim() ? 'Save' : 'Clear'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {sync.provider !== 'none' ? (
+              <>
+                {/* Zero-Knowledge AES-256-GCM Encrypted Secrets Passphrase */}
+                <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <label className="field-row" style={{ cursor: 'pointer' }}>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Lock size={14} style={{ color: 'var(--accent)' }} />
+                        <span>Sync API Keys &amp; Tokens (Zero-Knowledge AES-256-GCM Encrypted)</span>
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                        Encrypts your Gemini, OpenAI, WhoisJSON, n8n, Audiobookshelf, and CalDAV keys
+                        with your passphrase before uploading. Enter the same passphrase on each device.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={sync.syncSecrets}
+                      onChange={(e) => onUpdateSync({ syncSecrets: e.target.checked })}
+                    />
+                  </label>
+
+                  {sync.syncSecrets ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div className="field-row">
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                          Sync Encryption Passphrase (stored locally via OS keychain)
+                        </span>
+                        <span className="pill">
+                          {secretStatus.syncPassphrase ? 'Passphrase Set' : 'Required'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          type="password"
+                          className="input"
+                          placeholder={
+                            secretStatus.syncPassphrase
+                              ? 'Enter new passphrase to replace or leave blank & click Clear'
+                              : 'Choose a strong passphrase shared by your devices...'
+                          }
+                          value={secretDrafts.syncPassphrase ?? ''}
+                          onChange={(e) =>
+                            setSecretDrafts((prev) => ({ ...prev, syncPassphrase: e.target.value }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => saveSecretKey('syncPassphrase', 'Sync Passphrase')}
+                        >
+                          {secretDrafts.syncPassphrase?.trim() ? 'Save' : 'Clear'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Behavior & Per-Device Guards */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <label className="field-row item-card">
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>Auto-Sync Automatically</div>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                        Sync on startup and quietly push changes when you edit Lifeboard.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={sync.autoSync}
+                      onChange={(e) => onUpdateSync({ autoSync: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="field-row item-card">
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>Keep Dock &amp; Window Per-Device</div>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                        Recommended so desktop &amp; laptop keep their own dock size/edge. Obsidian
+                        vault paths are always kept per-device.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={!sync.syncWindowSettings}
+                      onChange={(e) => onUpdateSync({ syncWindowSettings: !e.target.checked })}
+                    />
+                  </label>
+                </div>
+
+                <label className="field-label">
+                  This Device Name (optional)
+                  <input
+                    className="input"
+                    placeholder="e.g. Windows Desktop or Linux Laptop"
+                    value={sync.deviceName}
+                    onChange={(e) => onUpdateSync({ deviceName: e.target.value })}
+                  />
+                </label>
+
+                {/* Manual Sync Actions */}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={syncBusy}
+                    onClick={() => onRunSync('smart')}
+                  >
+                    <RefreshCw size={14} />
+                    {syncBusy ? 'Syncing...' : 'Sync Now'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={syncBusy}
+                    onClick={() => onRunSync('push')}
+                  >
+                    <CloudUpload size={14} />
+                    Push Local → Remote
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={syncBusy}
+                    onClick={() => onRunSync('pull')}
+                  >
+                    <CloudDownload size={14} />
+                    Pull Remote → Local
+                  </button>
+                  {sync.lastSyncedAt ? (
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
+                      Last synced: {new Date(sync.lastSyncedAt).toLocaleString()}
+                    </span>
+                  ) : null}
+                </div>
+              </>
+            ) : null}
           </div>
         ) : null}
 

@@ -1,7 +1,12 @@
 {
   "name": "lifeboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Customizable cross-platform personal life dashboard for Windows and Linux",
+  "homepage": "https://github.com/asterling8516/lifeboard#readme",
+  "author": {
+    "name": "asterling8516",
+    "email": "142363406+asterling8516@users.noreply.github.com"
+  },
   "main": "dist-electron/main.js",
   "private": true,
   "scripts": {
@@ -62,11 +67,15 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -83,15 +92,20 @@
     },
     "linux": {
       "icon": "build/icon.png",
+      "maintainer": "asterling8516 <142363406+asterling8516@users.noreply.github.com>",
       "artifactName": "Lifeboard-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "AppImage",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "deb",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "category": "Utility"

@@ -24,6 +24,14 @@ import {
 import { fetchRssFeeds, type RssFeedSourceConfig } from './services/rss';
 import { performWebSearch } from './services/search';
 import { getSecretsStatus, readConfig, setSecret, writeConfig } from './services/storage';
+import {
+  pullSync,
+  pushSync,
+  smartSync,
+  startFolderSyncWatcher,
+  stopFolderSyncWatcher,
+  type SyncSettingsConfig,
+} from './services/sync';
 import { fetchTelegramFeed } from './services/telegram';
 import { fetchTwitterFeed } from './services/twitter';
 import {
@@ -601,6 +609,48 @@ function registerIpcHandlers(): void {
   ipcMain.handle('updater:check', () => checkForUpdates());
   ipcMain.handle('updater:download', () => downloadUpdate());
   ipcMain.handle('updater:install', () => installUpdateNow());
+
+  // Cross-Device Sync (Synced Folder, Private GitHub Gist, WebDAV + AES-256-GCM Vault)
+  ipcMain.handle('sync:pickFolder', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Choose Synced Folder (OneDrive, Google Drive, Dropbox, Syncthing...)',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    return res.filePaths[0];
+  });
+  ipcMain.handle(
+    'sync:push',
+    (_ev, params: { settings: SyncSettingsConfig; localConfig: Record<string, unknown> }) =>
+      pushSync(params)
+  );
+  ipcMain.handle(
+    'sync:pull',
+    (_ev, params: { settings: SyncSettingsConfig; localConfig: Record<string, unknown> }) =>
+      pullSync(params)
+  );
+  ipcMain.handle(
+    'sync:smart',
+    (
+      _ev,
+      params: {
+        settings: SyncSettingsConfig;
+        localConfig: Record<string, unknown>;
+        localUpdatedAt?: string;
+      }
+    ) => smartSync(params)
+  );
+  ipcMain.handle('sync:watchFolder', (_ev, folderPath: string) => {
+    if (!folderPath?.trim()) {
+      stopFolderSyncWatcher();
+      return;
+    }
+    startFolderSyncWatcher(folderPath, () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('sync:externalFolderChange');
+      }
+    });
+  });
 }
 
 app.whenReady().then(() => {
@@ -642,6 +692,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   stopHoverPoller();
   stopUpdater();
+  stopFolderSyncWatcher();
 });
 
 app.on('window-all-closed', () => {

@@ -7,6 +7,9 @@ A deeply customizable cross-platform (**Windows & Linux**) personal life dashboa
 - **Full Dashboard + Floating Hover-Rail Dock**:
   - Switch between a **12-column drag-and-resize bento grid** (`Ctrl+E` to edit layout, multi-page workspaces) and a **Collapsible Edge Hover-Rail** anchored to the left or right edge of your screen that expands smoothly on mouse hover and collapses back to a slim icon rail when you move away.
   - Permanent **Always On Top** support across workspaces, plus a global `Ctrl+Shift+L` shortcut to summon or toggle Lifeboard from any app.
+- **Cross-Device Cloud Sync (Desktop ↔ Laptop, Windows ↔ Linux)**:
+  - Choose between **Private GitHub Gist**, **Synced Cloud Folder** (OneDrive, Google Drive, Dropbox, Syncthing with live reload), or **WebDAV** (Nextcloud, OwnCloud, Fastmail, NAS).
+  - Optional **Zero-Knowledge AES-256-GCM + `scrypt`** passphrase encryption for syncing API keys & tokens safely, while keeping local Obsidian paths and per-device window/dock geometry separate.
 - **Full Theme & Custom Color Studio**:
   - 6 built-in themes (*Midnight Obsidian*, *Aurora Borealis*, *Cyber Dusk*, *Solar Warmth*, *Nordic Slate*, *Daylight Frost*), Dark/Light/System color modes, **full custom color palette pickers** (background, card surface, primary/secondary text, borders, dual accent/glow), glass blur, card opacity, border radius, grid spacing, font scale, custom wallpaper images, and JSON layout export/import.
 - **Agentic Dashboard-Aware AI Assistant**:

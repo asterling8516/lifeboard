@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowDownCircle,
   Check,
+  Cloud,
   Edit3,
   FolderPlus,
   LayoutGrid,
@@ -29,6 +30,8 @@ interface TopBarProps {
   alwaysOnTop: boolean;
   isMaximized: boolean;
   updater: UpdaterState;
+  syncEnabled: boolean;
+  syncBusy: boolean;
   onSelectPage: (pageId: string) => void;
   onAddPage: (name: string) => void;
   onRenamePage: (pageId: string, name: string) => void;
@@ -40,6 +43,7 @@ interface TopBarProps {
   onOpenCatalog: () => void;
   onOpenCustomize: () => void;
   onOpenUpdateAction: () => void;
+  onQuickSync: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -51,6 +55,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   alwaysOnTop,
   isMaximized,
   updater,
+  syncEnabled,
+  syncBusy,
   onSelectPage,
   onAddPage,
   onRenamePage,
@@ -62,6 +68,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenCatalog,
   onOpenCustomize,
   onOpenUpdateAction,
+  onQuickSync,
 }) => {
   const [creatingPage, setCreatingPage] = useState(false);
   const [newPageName, setNewPageName] = useState('');
@@ -258,6 +265,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           {editMode ? <Check size={15} /> : <Edit3 size={15} />}
           <span>{editMode ? 'Done Editing' : 'Edit Layout'}</span>
         </button>
+
+        {syncEnabled ? (
+          <button
+            type="button"
+            className="btn btn-icon"
+            onClick={onQuickSync}
+            disabled={syncBusy}
+            title={syncBusy ? 'Syncing across devices...' : 'Sync dashboard now'}
+            aria-label="Sync dashboard now"
+          >
+            <Cloud size={14} style={{ color: syncBusy ? 'var(--accent)' : undefined }} />
+          </button>
+        ) : null}
 
         <button
           type="button"
