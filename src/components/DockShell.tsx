@@ -134,8 +134,12 @@ export const DockShell: React.FC<DockShellProps> = ({
       aria-label="Lifeboard quick rail"
       style={
         isBottom
-          ? { height: windowSettings.dockRailWidth || 62 }
-          : { width: windowSettings.dockRailWidth || 62 }
+          ? isExpanded
+            ? { minHeight: Math.max(48, (windowSettings.dockRailWidth || 62) - 8) }
+            : { height: '100%' }
+          : isExpanded
+            ? { width: Math.max(52, windowSettings.dockRailWidth || 62) }
+            : { width: '100%' }
       }
     >
       <div className="dock-rail-top">
