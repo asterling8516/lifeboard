@@ -1,0 +1,271 @@
+import type { AppConfig, ThemeConfig } from '../types/dashboard';
+
+export interface ThemePreset {
+  id: string;
+  name: string;
+  description: string;
+  swatch: [string, string, string];
+  values: Partial<ThemeConfig>;
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  {
+    id: 'midnight-obsidian',
+    name: 'Midnight Obsidian',
+    description: 'Deep cosmic glass with electric indigo glow',
+    swatch: ['#090d16', '#6366f1', '#22d3ee'],
+    values: {
+      colorMode: 'dark',
+      accentColor: '#6366f1',
+      backgroundStyle: 'mesh',
+      glassBlur: 20,
+      cardOpacity: 0.72,
+      borderRadius: 18,
+    },
+  },
+  {
+    id: 'aurora-borealis',
+    name: 'Aurora Borealis',
+    description: 'Emerald and teal northern-lights atmosphere',
+    swatch: ['#071318', '#10b981', '#06b6d4'],
+    values: {
+      colorMode: 'dark',
+      accentColor: '#10b981',
+      backgroundStyle: 'aurora',
+      glassBlur: 22,
+      cardOpacity: 0.68,
+      borderRadius: 20,
+    },
+  },
+  {
+    id: 'cyber-dusk',
+    name: 'Cyber Dusk',
+    description: 'Velvet violet with warm rose highlights',
+    swatch: ['#120a1c', '#ec4899', '#a855f7'],
+    values: {
+      colorMode: 'dark',
+      accentColor: '#ec4899',
+      backgroundStyle: 'mesh',
+      glassBlur: 18,
+      cardOpacity: 0.74,
+      borderRadius: 16,
+    },
+  },
+  {
+    id: 'solar-warmth',
+    name: 'Solar Warmth',
+    description: 'Charcoal slate paired with golden amber',
+    swatch: ['#14110f', '#f59e0b', '#fb7185'],
+    values: {
+      colorMode: 'dark',
+      accentColor: '#f59e0b',
+      backgroundStyle: 'dots',
+      glassBlur: 14,
+      cardOpacity: 0.82,
+      borderRadius: 14,
+    },
+  },
+  {
+    id: 'nordic-slate',
+    name: 'Nordic Slate',
+    description: 'Clean minimal frosted slate with sky blue',
+    swatch: ['#0f172a', '#38bdf8', '#94a3b8'],
+    values: {
+      colorMode: 'dark',
+      accentColor: '#38bdf8',
+      backgroundStyle: 'solid',
+      glassBlur: 12,
+      cardOpacity: 0.84,
+      borderRadius: 14,
+    },
+  },
+  {
+    id: 'daylight-frost',
+    name: 'Daylight Frost',
+    description: 'Crisp airy frosted glass in light mode',
+    swatch: ['#eef2f9', '#4f46e5', '#0ea5e9'],
+    values: {
+      colorMode: 'light',
+      accentColor: '#4f46e5',
+      backgroundStyle: 'mesh',
+      glassBlur: 20,
+      cardOpacity: 0.78,
+      borderRadius: 18,
+    },
+  },
+];
+
+export function createDefaultConfig(): AppConfig {
+  return {
+    version: 1,
+    activePageId: 'page-home',
+    theme: {
+      presetId: 'midnight-obsidian',
+      colorMode: 'dark',
+      accentColor: '#6366f1',
+      customColors: {
+        enabled: false,
+        background: '#090d16',
+        surface: '#111827',
+        textPrimary: '#f3f6fc',
+        textSecondary: '#a4b1c7',
+        border: '#ffffff',
+        accentSecondary: '#22d3ee',
+      },
+      backgroundStyle: 'mesh',
+      backgroundImage: '',
+      backgroundDim: 0.45,
+      glassBlur: 20,
+      cardOpacity: 0.72,
+      borderRadius: 18,
+      gridGap: 16,
+      rowHeight: 84,
+      fontScale: 1,
+      showTopBar: true,
+      userName: '',
+    },
+    ai: {
+      provider: 'gemini',
+      models: {
+        gemini: 'gemini-2.5-flash',
+        openai: 'gpt-4o-mini',
+        anthropic: 'claude-sonnet-4-20250514',
+        ollama: 'llama3.2',
+      },
+      openaiBaseUrl: 'https://api.openai.com/v1',
+      ollamaBaseUrl: 'http://localhost:11434',
+    },
+    window: {
+      mode: 'full',
+      alwaysOnTop: false,
+      dockEdge: 'right',
+      dockExpandedWidth: 520,
+      dockRailWidth: 62,
+      dockAutoCollapse: true,
+      dockPinned: false,
+    },
+    pages: [
+      {
+        id: 'page-home',
+        name: 'Home',
+        icon: 'sparkles',
+        widgets: [
+          {
+            id: 'w-clock-1',
+            type: 'clock',
+            title: 'Date & Time',
+            x: 0,
+            y: 0,
+            w: 4,
+            h: 3,
+            hideHeader: true,
+            config: {
+              use24Hour: false,
+              showSeconds: true,
+              showDate: true,
+              showWeekNumber: true,
+              showGreeting: true,
+              worldClocks: [
+                { id: 'wc-utc', label: 'UTC', timeZone: 'UTC' },
+                { id: 'wc-lon', label: 'London', timeZone: 'Europe/London' },
+                { id: 'wc-tyo', label: 'Tokyo', timeZone: 'Asia/Tokyo' },
+              ],
+            },
+          },
+          {
+            id: 'w-weather-1',
+            type: 'weather',
+            title: 'Weather',
+            x: 4,
+            y: 0,
+            w: 4,
+            h: 3,
+            config: {
+              locationName: 'Chicago, Illinois',
+              latitude: 41.8781,
+              longitude: -87.6298,
+              units: 'imperial',
+              refreshMinutes: 15,
+              showHourly: true,
+              showDaily: true,
+            },
+          },
+          {
+            id: 'w-ai-1',
+            type: 'ai-chat',
+            title: 'Lifeboard AI',
+            x: 8,
+            y: 0,
+            w: 4,
+            h: 7,
+            config: {
+              providerOverride: '',
+              modelOverride: '',
+              customSystemPrompt: '',
+              excludedWidgetIds: [],
+              showQuickPrompts: true,
+            },
+          },
+          {
+            id: 'w-calendar-1',
+            type: 'calendar',
+            title: 'Unified Calendar',
+            x: 0,
+            y: 3,
+            w: 4,
+            h: 4,
+            config: {
+              sources: [
+                {
+                  id: 'cal-us-holidays',
+                  name: 'US Holidays (Sample ICS)',
+                  type: 'ics-url',
+                  color: '#38bdf8',
+                  enabled: true,
+                  url: 'https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics',
+                },
+              ],
+              defaultView: 'agenda',
+              daysAhead: 30,
+              refreshMinutes: 15,
+              use24Hour: false,
+            },
+          },
+          {
+            id: 'w-github-1',
+            type: 'github',
+            title: 'GitHub Tracker',
+            x: 4,
+            y: 3,
+            w: 4,
+            h: 4,
+            config: {
+              username: '',
+              repos: ['electron/electron', 'facebook/react'],
+              refreshMinutes: 10,
+              defaultTab: 'repos',
+            },
+          },
+          {
+            id: 'w-notes-1',
+            type: 'notes',
+            title: 'Quick Scratchpad',
+            x: 0,
+            y: 7,
+            w: 8,
+            h: 2,
+            config: {
+              mode: 'checklist',
+              text: '',
+              items: [
+                { id: 'n-1', text: 'Connect my calendars (Google / Outlook / iCloud / CalDAV) in Unified Calendar settings', done: false },
+                { id: 'n-2', text: 'Add my GitHub repos & optional token in GitHub Tracker', done: false },
+                { id: 'n-3', text: 'Configure my favorite AI provider (Gemini, OpenAI, Anthropic, or local Ollama)', done: false },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  };
+}

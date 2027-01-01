@@ -1,0 +1,843 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Bot,
+  CheckCircle2,
+  Download,
+  Image,
+  KeyRound,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Sliders,
+  Upload,
+} from 'lucide-react';
+import { bridge } from '../services/bridge';
+import { THEME_PRESETS } from '../state/defaults';
+import type {
+  AiGlobalSettings,
+  AiProvider,
+  AppConfig,
+  BackgroundStyle,
+  ThemeConfig,
+  WindowSettingsConfig,
+} from '../types/dashboard';
+import { ModalDialog } from './ModalDialog';
+
+interface CustomizeModalProps {
+  open: boolean;
+  onClose: () => void;
+  config: AppConfig;
+  onUpdateTheme: (partial: Partial<ThemeConfig>) => void;
+  onUpdateAi: (partial: Partial<AiGlobalSettings>) => void;
+  onUpdateWindow: (partial: Partial<WindowSettingsConfig>) => void;
+  onImportConfig: (imported: AppConfig) => void;
+  onResetDefaults: () => void;
+}
+
+const ACCENT_SWATCHES = [
+  '#6366f1',
+  '#38bdf8',
+  '#10b981',
+  '#f59e0b',
+  '#ec4899',
+  '#a855f7',
+  '#ef4444',
+  '#14b8a6',
+];
+
+export const CustomizeModal: React.FC<CustomizeModalProps> = ({
+  open,
+  onClose,
+  config,
+  onUpdateTheme,
+  onUpdateAi,
+  onUpdateWindow,
+  onImportConfig,
+  onResetDefaults,
+}) => {
+  const [tab, setTab] = useState<'appearance' | 'layout' | 'ai' | 'backup'>('appearance');
+  const [secretStatus, setSecretStatus] = useState<Record<string, boolean>>({});
+  const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
+  const [secretNotice, setSecretNotice] = useState<string>('');
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [ollamaLoading, setOllamaLoading] = useState(false);
+  const [backupNotice, setBackupNotice] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    bridge.getSecretsStatus().then(setSecretStatus).catch(() => {});
+  }, [open]);
+
+  const saveSecretKey = async (key: string, label: string) => {
+    const val = secretDrafts[key] ?? '';
+    const res = await bridge.setSecret(key, val);
+    const updated = await bridge.getSecretsStatus();
+    setSecretStatus(updated);
+    setSecretDrafts((prev) => ({ ...prev, [key]: '' }));
+    setSecretNotice(
+      val.trim()
+        ? `${label} saved${res.encrypted ? ' (OS-encrypted)' : ''}.`
+        : `${label} cleared.`
+    );
+  };
+
+  const handleFetchOllama = async () => {
+    setOllamaLoading(true);
+    try {
+      const models = await bridge.listOllamaModels(config.ai.ollamaBaseUrl);
+      setOllamaModels(models);
+      if (models.length > 0 && !models.includes(config.ai.models.ollama)) {
+        onUpdateAi({ models: { ...config.ai.models, ollama: models[0] } });
+      }
+      setSecretNotice(
+        models.length > 0
+          ? `Found ${models.length} local Ollama model(s).`
+          : 'Ollama responded, but no models are installed yet.'
+      );
+    } catch (err) {
+      setSecretNotice(
+        `Could not reach Ollama: ${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      setOllamaLoading(false);
+    }
+  };
+
+  const handlePickWallpaper = async () => {
+    const dataUrl = await bridge.pickImageFile();
+    if (dataUrl) {
+      onUpdateTheme({ backgroundStyle: 'image', backgroundImage: dataUrl });
+    }
+  };
+
+  const handleExport = async () => {
+    const res = await bridge.exportConfig(config);
+    if (res.ok) {
+      setBackupNotice(`Exported dashboard layout & settings${res.filePath ? ` to ${res.filePath}` : ''}.`);
+    }
+  };
+
+  const handleImport = async () => {
+    const res = await bridge.importConfig();
+    if (res.ok && res.config) {
+      onImportConfig(res.config);
+      setBackupNotice('Imported dashboard configuration successfully!');
+    } else if (res.error) {
+      setBackupNotice(`Import failed: ${res.error}`);
+    }
+  };
+
+  const { theme, ai, window: win } = config;
+  const customColors = theme.customColors;
+
+  const updateCustomColor = (
+    field: keyof ThemeConfig['customColors'],
+    value: string | boolean
+  ) => {
+    onUpdateTheme({
+      presetId: 'custom',
+      customColors: {
+        ...customColors,
+        enabled: true,
+        [field]: value,
+      },
+    });
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      wide
+      title={
+        <>
+          <Palette size={18} style={{ color: 'var(--accent)' }} />
+          <span>Customize Lifeboard</span>
+        </>
+      }
+      footer={
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Done
+        </button>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div className="seg-tabs" role="tablist" aria-label="Customization sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'appearance'}
+            className={`seg-tab${tab === 'appearance' ? ' active' : ''}`}
+            onClick={() => setTab('appearance')}
+          >
+            <Palette size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+            Themes & Visuals
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'layout'}
+            className={`seg-tab${tab === 'layout' ? ' active' : ''}`}
+            onClick={() => setTab('layout')}
+          >
+            <Sliders size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+            Dock, Window & Grid
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'ai'}
+            className={`seg-tab${tab === 'ai' ? ' active' : ''}`}
+            onClick={() => setTab('ai')}
+          >
+            <Bot size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+            AI & API Keys
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'backup'}
+            className={`seg-tab${tab === 'backup' ? ' active' : ''}`}
+            onClick={() => setTab('backup')}
+          >
+            <Download size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+            Backup & Sync
+          </button>
+        </div>
+
+        {tab === 'appearance' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div>
+              <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                Theme Presets
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
+                  gap: 10,
+                }}
+              >
+                {THEME_PRESETS.map((preset) => {
+                  const active = theme.presetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="item-card clickable"
+                      onClick={() =>
+                        onUpdateTheme({
+                          presetId: preset.id,
+                          ...preset.values,
+                          customColors: {
+                            ...customColors,
+                            enabled: false,
+                            background: preset.swatch[0],
+                            accentSecondary: preset.swatch[2],
+                          },
+                        })
+                      }
+                      style={{
+                        textAlign: 'left',
+                        borderColor: active ? 'var(--accent)' : undefined,
+                        background: active ? 'var(--accent-soft)' : undefined,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                        {preset.swatch.map((color, idx) => (
+                          <span
+                            key={idx}
+                            style={{
+                              width: 14,
+                              height: 14,
+                              borderRadius: 999,
+                              background: color,
+                              border: '1px solid rgba(255,255,255,0.25)',
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <div style={{ fontWeight: 600, fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                        {preset.name}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                        {preset.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <label className="field-label">
+                Color Mode
+                <select
+                  className="select"
+                  value={theme.colorMode}
+                  onChange={(e) =>
+                    onUpdateTheme({ colorMode: e.target.value as ThemeConfig['colorMode'] })
+                  }
+                >
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                  <option value="system">Follow OS Preference</option>
+                </select>
+              </label>
+
+              <div className="field-label">
+                Accent Color
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  {ACCENT_SWATCHES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`Set accent color ${c}`}
+                      onClick={() => onUpdateTheme({ accentColor: c, presetId: 'custom' })}
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 999,
+                        border:
+                          theme.accentColor.toLowerCase() === c
+                            ? '2px solid var(--text-primary)'
+                            : '1px solid rgba(255,255,255,0.25)',
+                        background: c,
+                        cursor: 'pointer',
+                      }}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={theme.accentColor}
+                    onChange={(e) =>
+                      onUpdateTheme({ accentColor: e.target.value, presetId: 'custom' })
+                    }
+                    title="Pick custom accent color"
+                    style={{
+                      width: 28,
+                      height: 24,
+                      border: 'none',
+                      background: 'transparent',
+                      cursor: 'pointer',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Full Custom Color Palette */}
+            <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="field-row">
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>Custom Color Palette</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                    Pick your own background, widget card surface, text, border, and glow colors.
+                  </div>
+                </div>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(customColors?.enabled)}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        customColors: { ...customColors, enabled: e.target.checked },
+                      })
+                    }
+                  />
+                  <span>Enable custom colors</span>
+                </label>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))',
+                  gap: 10,
+                }}
+              >
+                {(
+                  [
+                    { field: 'background', label: 'App Background' },
+                    { field: 'surface', label: 'Card Surface' },
+                    { field: 'accentSecondary', label: 'Secondary Glow' },
+                    { field: 'textPrimary', label: 'Primary Text' },
+                    { field: 'textSecondary', label: 'Secondary Text' },
+                    { field: 'border', label: 'Card Border' },
+                  ] as const
+                ).map((item) => {
+                  const val = String(customColors?.[item.field] ?? '#111827');
+                  return (
+                    <label
+                      key={item.field}
+                      className="field-row"
+                      style={{
+                        padding: '6px 9px',
+                        borderRadius: 10,
+                        border: '1px solid var(--border-subtle)',
+                        background: 'rgba(var(--surface-2-rgb), 0.35)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        <span style={{ fontSize: '0.78rem', fontWeight: 550 }}>{item.label}</span>
+                        <code style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                          {val.toUpperCase()}
+                        </code>
+                      </div>
+                      <input
+                        type="color"
+                        value={val}
+                        onChange={(e) => updateCustomColor(item.field, e.target.value)}
+                        style={{
+                          width: 30,
+                          height: 28,
+                          border: 'none',
+                          background: 'transparent',
+                          cursor: 'pointer',
+                        }}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <label className="field-label">
+                Background Style
+                <select
+                  className="select"
+                  value={theme.backgroundStyle}
+                  onChange={(e) =>
+                    onUpdateTheme({ backgroundStyle: e.target.value as BackgroundStyle })
+                  }
+                >
+                  <option value="mesh">Ambient Mesh Gradient</option>
+                  <option value="aurora">Aurora Glow</option>
+                  <option value="dots">Subtle Dot Grid</option>
+                  <option value="solid">Clean Solid</option>
+                  <option value="image">Custom Wallpaper Image</option>
+                </select>
+              </label>
+
+              {theme.backgroundStyle === 'image' ? (
+                <div className="field-label">
+                  Wallpaper Source
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      className="input"
+                      placeholder="https://... or pick file"
+                      value={theme.backgroundImage?.startsWith('data:') ? '(Local image loaded)' : theme.backgroundImage ?? ''}
+                      onChange={(e) => onUpdateTheme({ backgroundImage: e.target.value })}
+                    />
+                    <button type="button" className="btn" onClick={handlePickWallpaper}>
+                      <Image size={14} />
+                      Browse
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <label className="field-label">
+                  Card Transparency ({Math.round(theme.cardOpacity * 100)}%)
+                  <input
+                    type="range"
+                    min={0.35}
+                    max={0.98}
+                    step={0.02}
+                    value={theme.cardOpacity}
+                    onChange={(e) => onUpdateTheme({ cardOpacity: Number(e.target.value) })}
+                  />
+                </label>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
+              <label className="field-label">
+                Glass Blur ({theme.glassBlur}px)
+                <input
+                  type="range"
+                  min={0}
+                  max={32}
+                  step={1}
+                  value={theme.glassBlur}
+                  onChange={(e) => onUpdateTheme({ glassBlur: Number(e.target.value) })}
+                />
+              </label>
+
+              <label className="field-label">
+                Corner Radius ({theme.borderRadius}px)
+                <input
+                  type="range"
+                  min={8}
+                  max={28}
+                  step={1}
+                  value={theme.borderRadius}
+                  onChange={(e) => onUpdateTheme({ borderRadius: Number(e.target.value) })}
+                />
+              </label>
+
+              {theme.backgroundStyle === 'image' ? (
+                <label className="field-label">
+                  Wallpaper Dim ({Math.round(theme.backgroundDim * 100)}%)
+                  <input
+                    type="range"
+                    min={0}
+                    max={0.85}
+                    step={0.05}
+                    value={theme.backgroundDim}
+                    onChange={(e) => onUpdateTheme({ backgroundDim: Number(e.target.value) })}
+                  />
+                </label>
+              ) : (
+                <label className="field-label">
+                  Font Scale ({Math.round(theme.fontScale * 100)}%)
+                  <input
+                    type="range"
+                    min={0.85}
+                    max={1.2}
+                    step={0.05}
+                    value={theme.fontScale}
+                    onChange={(e) => onUpdateTheme({ fontScale: Number(e.target.value) })}
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        {tab === 'layout' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* Collapsible Edge Dock & Always-On-Top Controls */}
+            <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>
+                Floating Hover-Rail Dock & Always-On-Top
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <label className="field-label">
+                  Window Mode
+                  <select
+                    className="select"
+                    value={win.mode}
+                    onChange={(e) =>
+                      onUpdateWindow({ mode: e.target.value as 'full' | 'dock' })
+                    }
+                  >
+                    <option value="full">Full Dashboard Window</option>
+                    <option value="dock">Collapsible Edge Hover-Rail</option>
+                  </select>
+                </label>
+
+                <label className="field-label">
+                  Dock Screen Edge
+                  <select
+                    className="select"
+                    value={win.dockEdge}
+                    onChange={(e) =>
+                      onUpdateWindow({ dockEdge: e.target.value as 'left' | 'right' })
+                    }
+                  >
+                    <option value="right">Right Edge</option>
+                    <option value="left">Left Edge</option>
+                  </select>
+                </label>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <label className="field-label">
+                  Expanded Dock Width ({win.dockExpandedWidth}px)
+                  <input
+                    type="range"
+                    min={380}
+                    max={980}
+                    step={20}
+                    value={win.dockExpandedWidth}
+                    onChange={(e) =>
+                      onUpdateWindow({ dockExpandedWidth: Number(e.target.value) })
+                    }
+                  />
+                </label>
+
+                <label className="field-label">
+                  Collapsed Rail Width ({win.dockRailWidth}px)
+                  <input
+                    type="range"
+                    min={54}
+                    max={78}
+                    step={2}
+                    value={win.dockRailWidth}
+                    onChange={(e) =>
+                      onUpdateWindow({ dockRailWidth: Number(e.target.value) })
+                    }
+                  />
+                </label>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <label className="field-row item-card">
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>Always On Top</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                      Keep Lifeboard permanently floating above other apps.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={win.alwaysOnTop}
+                    onChange={(e) => onUpdateWindow({ alwaysOnTop: e.target.checked })}
+                  />
+                </label>
+
+                <label className="field-row item-card">
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>Hover Expand / Auto-Collapse</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                      Expand when mouse hovers the vertical rail; collapse when mouse leaves.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={win.dockAutoCollapse}
+                    onChange={(e) => onUpdateWindow({ dockAutoCollapse: e.target.checked })}
+                  />
+                </label>
+              </div>
+
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                Tip: Press <code>Ctrl+Shift+L</code> from any app to toggle or summon Lifeboard.
+              </div>
+            </div>
+
+            <label className="field-label">
+              Your Name (used for greeting & dashboard title)
+              <input
+                className="input"
+                placeholder="e.g. Alex"
+                value={theme.userName}
+                onChange={(e) => onUpdateTheme({ userName: e.target.value })}
+              />
+            </label>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <label className="field-label">
+                Grid Spacing ({theme.gridGap}px)
+                <input
+                  type="range"
+                  min={8}
+                  max={28}
+                  step={2}
+                  value={theme.gridGap}
+                  onChange={(e) => onUpdateTheme({ gridGap: Number(e.target.value) })}
+                />
+              </label>
+
+              <label className="field-label">
+                Grid Row Height ({theme.rowHeight}px)
+                <input
+                  type="range"
+                  min={64}
+                  max={120}
+                  step={4}
+                  value={theme.rowHeight}
+                  onChange={(e) => onUpdateTheme({ rowHeight: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+
+            <label className="field-row item-card">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Show Top Navigation Bar</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Hide for a pure wall-display kiosk view (floating controls appear top-right).
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={theme.showTopBar}
+                onChange={(e) => onUpdateTheme({ showTopBar: e.target.checked })}
+              />
+            </label>
+          </div>
+        ) : null}
+
+        {tab === 'ai' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {secretNotice ? (
+              <div className="status-inline ok">
+                <CheckCircle2 size={14} />
+                <span>{secretNotice}</span>
+              </div>
+            ) : null}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <label className="field-label">
+                Default AI Provider
+                <select
+                  className="select"
+                  value={ai.provider}
+                  onChange={(e) => onUpdateAi({ provider: e.target.value as AiProvider })}
+                >
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openai">OpenAI / OpenAI-Compatible</option>
+                  <option value="anthropic">Anthropic Claude</option>
+                  <option value="ollama">Ollama (Local Private AI)</option>
+                </select>
+              </label>
+
+              <label className="field-label">
+                Active Model ({ai.provider})
+                <input
+                  className="input"
+                  value={ai.models[ai.provider]}
+                  onChange={(e) =>
+                    onUpdateAi({
+                      models: { ...ai.models, [ai.provider]: e.target.value },
+                    })
+                  }
+                  placeholder="Model ID"
+                />
+              </label>
+            </div>
+
+            {ai.provider === 'openai' ? (
+              <label className="field-label">
+                OpenAI-Compatible Base URL (works with OpenAI, LM Studio, OpenRouter, Groq)
+                <input
+                  className="input"
+                  value={ai.openaiBaseUrl}
+                  onChange={(e) => onUpdateAi({ openaiBaseUrl: e.target.value })}
+                  placeholder="https://api.openai.com/v1"
+                />
+              </label>
+            ) : null}
+
+            {ai.provider === 'ollama' ? (
+              <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                  <label className="field-label" style={{ flex: 1 }}>
+                    Ollama Server URL
+                    <input
+                      className="input"
+                      value={ai.ollamaBaseUrl}
+                      onChange={(e) => onUpdateAi({ ollamaBaseUrl: e.target.value })}
+                      placeholder="http://localhost:11434"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={handleFetchOllama}
+                    disabled={ollamaLoading}
+                  >
+                    <RefreshCw size={14} />
+                    {ollamaLoading ? 'Checking...' : 'Detect Models'}
+                  </button>
+                </div>
+                {ollamaModels.length > 0 ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {ollamaModels.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`context-chip${ai.models.ollama === m ? ' enabled' : ''}`}
+                        onClick={() =>
+                          onUpdateAi({ models: { ...ai.models, ollama: m } })
+                        }
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div style={{ fontSize: '0.84rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <KeyRound size={15} style={{ color: 'var(--accent)' }} />
+              API Keys & Tokens (stored securely via OS encryption)
+            </div>
+
+            {(
+              [
+                { key: 'geminiApiKey', label: 'Google Gemini API Key', placeholder: 'AIza...' },
+                { key: 'openaiApiKey', label: 'OpenAI / Compatible API Key', placeholder: 'sk-...' },
+                { key: 'anthropicApiKey', label: 'Anthropic API Key', placeholder: 'sk-ant-...' },
+                { key: 'githubToken', label: 'GitHub Personal Access Token (optional, for private repos & higher rate limits)', placeholder: 'ghp_... or github_pat_...' },
+                { key: 'whoisjsonApiKey', label: 'WhoisJSON API Key (for Domain Expiry Tracker widget)', placeholder: 'Your WhoisJSON API key' },
+                { key: 'xBearerToken', label: 'X / Twitter API v2 Bearer Token (optional — RSS mode works without a key)', placeholder: 'AAAAAAAAAAAAAAAAAAAAA...' },
+                { key: 'telegramBotToken', label: 'Telegram Bot Token from @BotFather (optional — public channels work without a token)', placeholder: '123456789:ABCdef...' },
+                { key: 'googleSearchApiKey', label: 'Google Custom Search API Key (optional — built-in web search works without a key)', placeholder: 'AIza...' },
+                { key: 'googleSearchCx', label: 'Google Custom Search Engine ID / CX (optional)', placeholder: '0123456789abcdef...' },
+              ] as const
+            ).map((entry) => (
+              <div key={entry.key} className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <div className="field-row">
+                  <span style={{ fontSize: '0.82rem', fontWeight: 500 }}>{entry.label}</span>
+                  <span className="pill">
+                    {secretStatus[entry.key] ? 'Saved' : 'Not set'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="password"
+                    className="input"
+                    placeholder={secretStatus[entry.key] ? 'Enter new key to replace or leave blank & click Clear' : entry.placeholder}
+                    value={secretDrafts[entry.key] ?? ''}
+                    onChange={(e) =>
+                      setSecretDrafts((prev) => ({ ...prev, [entry.key]: e.target.value }))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => saveSecretKey(entry.key, entry.label)}
+                  >
+                    {secretDrafts[entry.key]?.trim() ? 'Save' : 'Clear'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {tab === 'backup' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              Export your dashboard pages, widget layout, theme settings, and calendar feed URLs to a
+              JSON file so you can back it up or copy your exact setup between Windows and Linux.
+              API keys and passwords are never included in exports.
+            </p>
+            {backupNotice ? (
+              <div className="status-inline ok">
+                <CheckCircle2 size={14} />
+                <span>{backupNotice}</span>
+              </div>
+            ) : null}
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary" onClick={handleExport}>
+                <Download size={15} />
+                Export Layout & Settings
+              </button>
+              <button type="button" className="btn" onClick={handleImport}>
+                <Upload size={15} />
+                Import Layout JSON
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  onResetDefaults();
+                  setBackupNotice('Dashboard reset to default layout & theme.');
+                }}
+              >
+                <RotateCcw size={15} />
+                Reset to Defaults
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </ModalDialog>
+  );
+};

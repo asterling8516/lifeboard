@@ -1,0 +1,605 @@
+export type WidgetType =
+  | 'clock'
+  | 'weather'
+  | 'github'
+  | 'calendar'
+  | 'ai-chat'
+  | 'notes'
+  | 'whois'
+  | 'twitter'
+  | 'telegram'
+  | 'obsidian'
+  | 'tasks'
+  | 'search';
+
+export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
+
+export interface ClockWidgetConfig {
+  use24Hour: boolean;
+  showSeconds: boolean;
+  showDate: boolean;
+  showWeekNumber: boolean;
+  showGreeting: boolean;
+  worldClocks: Array<{ id: string; label: string; timeZone: string }>;
+}
+
+export interface WeatherWidgetConfig {
+  locationName: string;
+  latitude: number;
+  longitude: number;
+  units: 'imperial' | 'metric';
+  refreshMinutes: number;
+  showHourly: boolean;
+  showDaily: boolean;
+}
+
+export interface GitHubWidgetConfig {
+  username: string;
+  repos: string[];
+  refreshMinutes: number;
+  defaultTab: 'repos' | 'commits' | 'prs' | 'issues';
+}
+
+export interface CalendarSourceConfig {
+  id: string;
+  name: string;
+  type: 'ics-url' | 'caldav' | 'local-ics';
+  color: string;
+  enabled: boolean;
+  url?: string;
+  username?: string;
+  icsData?: string;
+}
+
+export interface CalendarWidgetConfig {
+  sources: CalendarSourceConfig[];
+  defaultView: 'agenda' | 'month' | 'today';
+  daysAhead: number;
+  refreshMinutes: number;
+  use24Hour: boolean;
+}
+
+export interface AiChatWidgetConfig {
+  providerOverride?: AiProvider | '';
+  modelOverride?: string;
+  customSystemPrompt: string;
+  excludedWidgetIds: string[];
+  showQuickPrompts: boolean;
+  allowWebSearch?: boolean;
+  allowAppActions?: boolean;
+}
+
+export interface NoteChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface NotesWidgetConfig {
+  mode: 'checklist' | 'text';
+  text: string;
+  items: NoteChecklistItem[];
+}
+
+export type WhoisProvider = 'whoisjson.com' | 'whoisjsonapi.com';
+
+export interface WhoisWidgetConfig {
+  provider: WhoisProvider;
+  domains: string[];
+  alertDays: 30 | 60 | 90;
+  cacheHours: number;
+}
+
+export interface TwitterWidgetConfig {
+  mode: 'api' | 'rss';
+  username: string;
+  rssUrl: string;
+  maxItems: number;
+  refreshMinutes: number;
+}
+
+export interface TelegramWidgetConfig {
+  mode: 'public-channels' | 'bot-api';
+  channels: string[];
+  chatIdFilter: string;
+  maxItems: number;
+  refreshMinutes: number;
+}
+
+export interface ObsidianWidgetConfig {
+  vaultPath: string;
+  quickNoteFolder: string;
+  dailyNotesFolder: string;
+  defaultTags: string;
+  maxNotes: number;
+  openInObsidianAfterCreate: boolean;
+}
+
+export type TaskPriority = 'low' | 'medium' | 'high';
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  done: boolean;
+  priority: TaskPriority;
+  dueDate?: string; // YYYY-MM-DD
+  category?: string;
+  createdAt: string;
+  addedBy?: 'user' | 'ai';
+}
+
+export interface TasksWidgetConfig {
+  items: TaskItem[];
+  defaultFilter: 'active' | 'completed' | 'all';
+  showCompletedCount: boolean;
+}
+
+export interface GoogleSearchWidgetConfig {
+  defaultAction: 'inline' | 'browser';
+  maxResults: number;
+  history: string[];
+}
+
+export type AnyWidgetConfig =
+  | ClockWidgetConfig
+  | WeatherWidgetConfig
+  | GitHubWidgetConfig
+  | CalendarWidgetConfig
+  | AiChatWidgetConfig
+  | NotesWidgetConfig
+  | WhoisWidgetConfig
+  | TwitterWidgetConfig
+  | TelegramWidgetConfig
+  | ObsidianWidgetConfig
+  | TasksWidgetConfig
+  | GoogleSearchWidgetConfig;
+
+export interface WidgetInstance {
+  id: string;
+  type: WidgetType;
+  title: string;
+  x: number; // 0-indexed column (0..11)
+  y: number; // 0-indexed row
+  w: number; // span columns (1..12)
+  h: number; // span rows (1..12)
+  hideHeader?: boolean;
+  customAccent?: string;
+  config: AnyWidgetConfig;
+}
+
+export interface DashboardPage {
+  id: string;
+  name: string;
+  icon: string;
+  widgets: WidgetInstance[];
+}
+
+export type BackgroundStyle = 'mesh' | 'aurora' | 'dots' | 'solid' | 'image';
+
+export interface CustomColorsConfig {
+  enabled: boolean;
+  background: string;
+  surface: string;
+  textPrimary: string;
+  textSecondary: string;
+  border: string;
+  accentSecondary: string;
+}
+
+export interface ThemeConfig {
+  presetId: string;
+  colorMode: 'dark' | 'light' | 'system';
+  accentColor: string;
+  customColors: CustomColorsConfig;
+  backgroundStyle: BackgroundStyle;
+  backgroundImage?: string;
+  backgroundDim: number; // 0 - 0.85
+  glassBlur: number; // px (0 - 32)
+  cardOpacity: number; // 0.35 - 0.98
+  borderRadius: number; // px (8 - 28)
+  gridGap: number; // px (8 - 28)
+  rowHeight: number; // px (64 - 120)
+  fontScale: number; // 0.85 - 1.2
+  showTopBar: boolean;
+  userName: string;
+}
+
+export interface AiGlobalSettings {
+  provider: AiProvider;
+  models: Record<AiProvider, string>;
+  openaiBaseUrl: string;
+  ollamaBaseUrl: string;
+}
+
+export interface WindowSettingsConfig {
+  mode: 'full' | 'dock';
+  alwaysOnTop: boolean;
+  dockEdge: 'left' | 'right';
+  dockExpandedWidth: number; // px (420 - 1100)
+  dockRailWidth: number; // px (56 - 76)
+  dockAutoCollapse: boolean;
+  dockPinned: boolean;
+}
+
+export interface DockRuntimeState {
+  mode: 'full' | 'dock';
+  expanded: boolean;
+  pinned: boolean;
+  alwaysOnTop: boolean;
+  dockEdge: 'left' | 'right';
+  isMaximized: boolean;
+}
+
+export interface AppConfig {
+  version: number;
+  activePageId: string;
+  pages: DashboardPage[];
+  theme: ThemeConfig;
+  ai: AiGlobalSettings;
+  window: WindowSettingsConfig;
+}
+
+export interface WidgetContextSnapshot {
+  widgetId: string;
+  widgetType: WidgetType;
+  title: string;
+  updatedAt: string;
+  summary: string;
+}
+
+// IPC response shapes matching electron/services/*
+export interface GeoLocationResult {
+  id: number;
+  name: string;
+  admin1?: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  timezone?: string;
+}
+
+export interface WeatherForecastResult {
+  locationName: string;
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  units: 'imperial' | 'metric';
+  fetchedAt: string;
+  current: {
+    temperature: number;
+    apparentTemperature: number;
+    humidity: number;
+    windSpeed: number;
+    weatherCode: number;
+    isDay: boolean;
+  };
+  hourly: Array<{
+    time: string;
+    temperature: number;
+    weatherCode: number;
+    precipProbability: number;
+  }>;
+  daily: Array<{
+    date: string;
+    weatherCode: number;
+    tempMax: number;
+    tempMin: number;
+    precipProbability: number;
+    sunrise: string;
+    sunset: string;
+  }>;
+}
+
+export interface GitHubRepoSummary {
+  fullName: string;
+  description: string | null;
+  htmlUrl: string;
+  language: string | null;
+  stars: number;
+  forks: number;
+  openIssues: number;
+  defaultBranch: string;
+  pushedAt: string;
+  isPrivate: boolean;
+  latestRelease?: string;
+}
+
+export interface GitHubCommitItem {
+  repo: string;
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+  htmlUrl: string;
+}
+
+export interface GitHubIssueOrPr {
+  repo: string;
+  number: number;
+  title: string;
+  author: string;
+  state: string;
+  isPr: boolean;
+  draft?: boolean;
+  labels: Array<{ name: string; color: string }>;
+  updatedAt: string;
+  htmlUrl: string;
+}
+
+export interface GitHubTrackerResponse {
+  fetchedAt: string;
+  rateLimitRemaining?: number;
+  repos: GitHubRepoSummary[];
+  commits: GitHubCommitItem[];
+  pullRequests: GitHubIssueOrPr[];
+  issues: GitHubIssueOrPr[];
+  errors: string[];
+}
+
+export interface CalendarEventItem {
+  id: string;
+  calendarId: string;
+  calendarName: string;
+  calendarColor: string;
+  title: string;
+  description?: string;
+  location?: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  isRecurring: boolean;
+}
+
+export interface CalendarFetchResult {
+  fetchedAt: string;
+  events: CalendarEventItem[];
+  errors: Array<{ calendarId: string; calendarName: string; message: string }>;
+}
+
+export interface WebSearchResultItem {
+  title: string;
+  url: string;
+  snippet: string;
+  displayUrl?: string;
+}
+
+export interface WebSearchResponse {
+  query: string;
+  engine: 'google-cse' | 'duckduckgo';
+  fetchedAt: string;
+  results: WebSearchResultItem[];
+  googleUrl: string;
+}
+
+export interface AppStateSummaryForAi {
+  activePageName: string;
+  pages: Array<{ id: string; name: string; widgetCount: number }>;
+  activeWidgets: Array<{ id: string; type: string; title: string }>;
+  themePresetId: string;
+  colorMode: string;
+  accentColor: string;
+  windowMode: 'full' | 'dock';
+  alwaysOnTop: boolean;
+  dockEdge: 'left' | 'right';
+}
+
+export interface LifeboardAiAction {
+  action:
+    | 'add_task'
+    | 'complete_task'
+    | 'remove_task'
+    | 'clear_completed_tasks'
+    | 'add_widget'
+    | 'remove_widget'
+    | 'add_page'
+    | 'switch_page'
+    | 'set_theme'
+    | 'set_window_mode'
+    | 'create_obsidian_note'
+    | 'append_obsidian_daily'
+    | 'open_url'
+    | 'web_search';
+  [key: string]: unknown;
+}
+
+export interface AiActionExecutionLog {
+  action: string;
+  ok: boolean;
+  summary: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  provider?: AiProvider;
+  model?: string;
+  webSources?: WebSearchResultItem[];
+  searchedQueries?: string[];
+  actionLogs?: AiActionExecutionLog[];
+}
+
+export interface WhoisDomainRecord {
+  domain: string;
+  expiresAt: string | null;
+  registrar?: string;
+  createdAt?: string | null;
+  registered?: boolean;
+  checkedAt: string;
+  fromCache: boolean;
+  error?: string;
+}
+
+export interface WhoisLookupResponse {
+  fetchedAt: string;
+  records: WhoisDomainRecord[];
+  missingApiKey: boolean;
+}
+
+export interface SocialPostItem {
+  id: string;
+  author: string;
+  handle?: string;
+  text: string;
+  publishedAt: string;
+  url?: string;
+  metrics?: {
+    likes?: number;
+    reposts?: number;
+    replies?: number;
+    views?: string;
+  };
+}
+
+export interface TwitterFeedResponse {
+  fetchedAt: string;
+  mode: 'api' | 'rss';
+  accountName?: string;
+  accountHandle?: string;
+  posts: SocialPostItem[];
+  missingApiKey?: boolean;
+  fromCache?: boolean;
+  error?: string;
+}
+
+export interface TelegramFeedResponse {
+  fetchedAt: string;
+  mode: 'public-channels' | 'bot-api';
+  posts: SocialPostItem[];
+  missingBotToken?: boolean;
+  errors: string[];
+}
+
+export interface ObsidianNoteSummary {
+  relativePath: string;
+  title: string;
+  folder: string;
+  modifiedAt: string;
+  size: number;
+  excerpt: string;
+  tags: string[];
+  openTasks: string[];
+}
+
+export interface ObsidianScanResult {
+  vaultPath: string;
+  vaultName: string;
+  scannedAt: string;
+  totalNotes: number;
+  modifiedToday: number;
+  notes: ObsidianNoteSummary[];
+  openTasks: Array<{ noteTitle: string; relativePath: string; text: string }>;
+}
+
+export interface LifeboardBridge {
+  platform: string;
+  loadConfig: () => Promise<AppConfig | null>;
+  saveConfig: (config: AppConfig) => Promise<{ ok: boolean; error?: string }>;
+  exportConfig: (config: AppConfig) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string }>;
+  importConfig: () => Promise<{ ok: boolean; canceled?: boolean; config?: AppConfig; error?: string }>;
+  getSecretsStatus: () => Promise<Record<string, boolean>>;
+  setSecret: (key: string, value: string) => Promise<{ ok: boolean; encrypted: boolean }>;
+  openExternal: (url: string) => Promise<void>;
+  pickImageFile: () => Promise<string | null>;
+  pickIcsFile: () => Promise<{ name: string; content: string } | null>;
+  searchWeatherLocations: (query: string) => Promise<GeoLocationResult[]>;
+  fetchWeather: (params: {
+    latitude: number;
+    longitude: number;
+    locationName: string;
+    units: 'imperial' | 'metric';
+  }) => Promise<WeatherForecastResult>;
+  fetchGitHubUserRepos: (username: string) => Promise<string[]>;
+  fetchGitHubTracker: (params: {
+    repos: string[];
+    username?: string;
+    includeCommits?: boolean;
+    includePrs?: boolean;
+    includeIssues?: boolean;
+  }) => Promise<GitHubTrackerResponse>;
+  fetchCalendars: (params: {
+    sources: CalendarSourceConfig[];
+    daysBack?: number;
+    daysAhead?: number;
+  }) => Promise<CalendarFetchResult>;
+  sendAiChat: (payload: {
+    provider: AiProvider;
+    model: string;
+    baseUrl?: string;
+    customSystemPrompt?: string;
+    allowWebSearch?: boolean;
+    allowAppActions?: boolean;
+    messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+    dashboardContext: WidgetContextSnapshot[];
+    appState?: AppStateSummaryForAi;
+  }) => Promise<{
+    reply: string;
+    provider: AiProvider;
+    model: string;
+    actions: LifeboardAiAction[];
+    webSources: WebSearchResultItem[];
+    searchedQueries: string[];
+  }>;
+  listOllamaModels: (baseUrl?: string) => Promise<string[]>;
+  lookupWhoisDomains: (params: {
+    domains: string[];
+    provider?: WhoisProvider;
+    cacheHours?: number;
+    forceRefresh?: boolean;
+  }) => Promise<WhoisLookupResponse>;
+  fetchTwitterFeed: (params: {
+    mode: 'api' | 'rss';
+    username?: string;
+    rssUrl?: string;
+    maxItems?: number;
+    forceRefresh?: boolean;
+  }) => Promise<TwitterFeedResponse>;
+  fetchTelegramFeed: (params: {
+    mode: 'public-channels' | 'bot-api';
+    channels?: string[];
+    chatIdFilter?: string;
+    maxItems?: number;
+  }) => Promise<TelegramFeedResponse>;
+
+  // Window, Always-On-Top & Collapsible Edge Dock controls
+  getWindowState: () => Promise<DockRuntimeState>;
+  applyWindowSettings: (settings: Partial<WindowSettingsConfig>) => Promise<DockRuntimeState>;
+  setDockExpanded: (expanded: boolean) => Promise<DockRuntimeState>;
+  setDockHoldOpen: (hold: boolean) => Promise<void>;
+  windowAction: (action: 'minimize' | 'maximize' | 'close') => Promise<DockRuntimeState | void>;
+  onWindowStateChange: (cb: (state: DockRuntimeState) => void) => () => void;
+
+  // Obsidian Local Vault
+  pickObsidianVault: () => Promise<string | null>;
+  scanObsidianVault: (params: {
+    vaultPath: string;
+    maxNotes?: number;
+    searchQuery?: string;
+  }) => Promise<ObsidianScanResult>;
+  readObsidianNote: (params: {
+    vaultPath: string;
+    relativePath: string;
+  }) => Promise<{ title: string; relativePath: string; content: string; modifiedAt: string }>;
+  createObsidianQuickNote: (params: {
+    vaultPath: string;
+    folder?: string;
+    title: string;
+    content: string;
+    tags?: string[];
+  }) => Promise<{ relativePath: string; title: string }>;
+  appendObsidianDailyNote: (params: {
+    vaultPath: string;
+    dailyFolder?: string;
+    text: string;
+  }) => Promise<{ relativePath: string; title: string }>;
+
+  // Web / Google Search
+  webSearch: (params: { query: string; limit?: number }) => Promise<WebSearchResponse>;
+}
+
+declare global {
+  interface Window {
+    lifeboard?: LifeboardBridge;
+  }
+}

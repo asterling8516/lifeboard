@@ -1,0 +1,600 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  screen,
+  shell,
+  type Rectangle,
+} from 'electron';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { sendAiChat, listOllamaModels, type AiChatRequest } from './services/ai';
+import { fetchAllCalendars, type CalendarSourceConfig } from './services/calendar';
+import { fetchGitHubTracker, fetchUserRepos } from './services/github';
+import {
+  appendObsidianDailyNote,
+  createObsidianQuickNote,
+  readObsidianNote,
+  scanObsidianVault,
+} from './services/obsidian';
+import { performWebSearch } from './services/search';
+import { getSecretsStatus, readConfig, setSecret, writeConfig } from './services/storage';
+import { fetchTelegramFeed } from './services/telegram';
+import { fetchTwitterFeed } from './services/twitter';
+import { fetchWeather, searchLocations } from './services/weather';
+import { lookupWhoisDomains, type WhoisProvider } from './services/whois';
+
+// Improve transparent window support on Linux compositors
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-transparent-visuals');
+}
+
+const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+
+interface WindowSettings {
+  mode: 'full' | 'dock';
+  alwaysOnTop: boolean;
+  dockEdge: 'left' | 'right';
+  dockExpandedWidth: number;
+  dockRailWidth: number;
+  dockAutoCollapse: boolean;
+  dockPinned: boolean;
+}
+
+interface DockRuntimeState {
+  mode: 'full' | 'dock';
+  expanded: boolean;
+  pinned: boolean;
+  alwaysOnTop: boolean;
+  dockEdge: 'left' | 'right';
+  isMaximized: boolean;
+}
+
+let mainWindow: BrowserWindow | null = null;
+
+let winSettings: WindowSettings = {
+  mode: 'full',
+  alwaysOnTop: false,
+  dockEdge: 'right',
+  dockExpandedWidth: 520,
+  dockRailWidth: 62,
+  dockAutoCollapse: true,
+  dockPinned: false,
+};
+
+let dockExpanded = true;
+let dockHoldOpen = false; // true while modal dialog or settings is open
+let isCustomMaximized = false;
+let savedNormalBounds: Rectangle | null = null;
+
+let hoverPollTimer: ReturnType<typeof setInterval> | null = null;
+let hoverEnterSince: number | null = null;
+let hoverLeaveSince: number | null = null;
+
+function getRuntimeState(): DockRuntimeState {
+  return {
+    mode: winSettings.mode,
+    expanded: winSettings.mode === 'full' ? true : dockExpanded,
+    pinned: winSettings.dockPinned,
+    alwaysOnTop: winSettings.alwaysOnTop,
+    dockEdge: winSettings.dockEdge,
+    isMaximized: isCustomMaximized,
+  };
+}
+
+function broadcastWindowState(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('window:stateChanged', getRuntimeState());
+  }
+}
+
+function getActiveDisplayWorkArea(): Rectangle {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    const b = mainWindow.getBounds();
+    const display = screen.getDisplayMatching(b);
+    return display.workArea;
+  }
+  return screen.getPrimaryDisplay().workArea;
+}
+
+function computeDockBounds(expanded: boolean): Rectangle {
+  const wa = getActiveDisplayWorkArea();
+  const marginY = 18;
+  const marginX = 6;
+  const height = Math.max(460, Math.min(wa.height - marginY * 2, 920));
+  const y = wa.y + Math.round((wa.height - height) / 2);
+
+  const railW = Math.max(54, Math.min(84, winSettings.dockRailWidth || 62));
+  const expW = Math.max(380, Math.min(wa.width - 40, winSettings.dockExpandedWidth || 520));
+  const width = expanded ? expW : railW;
+
+  const x =
+    winSettings.dockEdge === 'left'
+      ? wa.x + marginX
+      : wa.x + wa.width - width - marginX;
+
+  return { x, y, width, height };
+}
+
+function applyAlwaysOnTop(enabled: boolean): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (enabled) {
+    // 'floating' on Linux/macOS and 'screen-saver' / 'pop-up-menu' keeps it reliably above regular apps
+    mainWindow.setAlwaysOnTop(true, process.platform === 'win32' ? 'pop-up-menu' : 'floating');
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } else {
+    mainWindow.setAlwaysOnTop(false);
+    mainWindow.setVisibleOnAllWorkspaces(false);
+  }
+}
+
+function setDockExpansion(nextExpanded: boolean): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (winSettings.mode !== 'dock') return;
+  if (dockExpanded === nextExpanded) return;
+
+  dockExpanded = nextExpanded;
+  const target = computeDockBounds(dockExpanded);
+  mainWindow.setMinimumSize(48, 360);
+  mainWindow.setBounds(target, true);
+  broadcastWindowState();
+}
+
+function stopHoverPoller(): void {
+  if (hoverPollTimer) {
+    clearInterval(hoverPollTimer);
+    hoverPollTimer = null;
+  }
+  hoverEnterSince = null;
+  hoverLeaveSince = null;
+}
+
+function startHoverPoller(): void {
+  stopHoverPoller();
+  hoverPollTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed() || winSettings.mode !== 'dock') {
+      stopHoverPoller();
+      return;
+    }
+
+    // Never auto-collapse while pinned, auto-collapse disabled, or a modal dialog is open
+    if (winSettings.dockPinned || !winSettings.dockAutoCollapse || dockHoldOpen) {
+      hoverLeaveSince = null;
+      if (!dockExpanded && (winSettings.dockPinned || dockHoldOpen)) {
+        setDockExpansion(true);
+      }
+      return;
+    }
+
+    const cursor = screen.getCursorScreenPoint();
+    const bounds = mainWindow.getBounds();
+    // Add small 6px edge forgiveness so bumping the monitor bezel counts as inside
+    const pad = 8;
+    const isInside =
+      cursor.x >= bounds.x - pad &&
+      cursor.x <= bounds.x + bounds.width + pad &&
+      cursor.y >= bounds.y - pad &&
+      cursor.y <= bounds.y + bounds.height + pad;
+
+    const now = Date.now();
+    if (isInside) {
+      hoverLeaveSince = null;
+      if (!dockExpanded) {
+        if (hoverEnterSince === null) hoverEnterSince = now;
+        if (now - hoverEnterSince >= 90) {
+          hoverEnterSince = null;
+          setDockExpansion(true);
+        }
+      }
+    } else {
+      hoverEnterSince = null;
+      if (dockExpanded) {
+        if (hoverLeaveSince === null) hoverLeaveSince = now;
+        if (now - hoverLeaveSince >= 380) {
+          hoverLeaveSince = null;
+          setDockExpansion(false);
+        }
+      }
+    }
+  }, 70);
+}
+
+function applyWindowSettings(partial: Partial<WindowSettings>): DockRuntimeState {
+  const prevMode = winSettings.mode;
+  winSettings = { ...winSettings, ...partial };
+
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return getRuntimeState();
+  }
+
+  // Entering dock mode automatically enables Always-On-Top unless explicitly turned off in same call
+  if (prevMode !== 'dock' && winSettings.mode === 'dock') {
+    if (!isCustomMaximized) {
+      savedNormalBounds = mainWindow.getBounds();
+    }
+    isCustomMaximized = false;
+    if (partial.alwaysOnTop === undefined) {
+      winSettings.alwaysOnTop = true;
+    }
+    dockExpanded = winSettings.dockPinned || !winSettings.dockAutoCollapse;
+    mainWindow.setResizable(false);
+    mainWindow.setSkipTaskbar(false);
+    mainWindow.setMinimumSize(48, 360);
+    mainWindow.setBounds(computeDockBounds(dockExpanded), false);
+    applyAlwaysOnTop(winSettings.alwaysOnTop);
+    startHoverPoller();
+  } else if (prevMode === 'dock' && winSettings.mode === 'full') {
+    stopHoverPoller();
+    dockExpanded = true;
+    mainWindow.setResizable(true);
+    mainWindow.setMinimumSize(860, 560);
+    const wa = getActiveDisplayWorkArea();
+    const restore = savedNormalBounds ?? {
+      x: wa.x + Math.round((wa.width - Math.min(1440, wa.width - 80)) / 2),
+      y: wa.y + Math.round((wa.height - Math.min(900, wa.height - 80)) / 2),
+      width: Math.min(1440, wa.width - 80),
+      height: Math.min(900, wa.height - 80),
+    };
+    mainWindow.setBounds(restore, false);
+    applyAlwaysOnTop(winSettings.alwaysOnTop);
+  } else if (winSettings.mode === 'dock') {
+    // Already in dock mode — update edge / width / pinned / alwaysOnTop cleanly
+    if (winSettings.dockPinned || !winSettings.dockAutoCollapse) {
+      dockExpanded = true;
+    }
+    applyAlwaysOnTop(winSettings.alwaysOnTop);
+    mainWindow.setBounds(computeDockBounds(dockExpanded), false);
+    startHoverPoller();
+  } else {
+    // Full mode settings update (e.g. alwaysOnTop toggle)
+    applyAlwaysOnTop(winSettings.alwaysOnTop);
+  }
+
+  broadcastWindowState();
+  return getRuntimeState();
+}
+
+function hydrateInitialWindowSettings(): void {
+  const saved = readConfig() as { window?: Partial<WindowSettings> } | null;
+  if (saved?.window) {
+    winSettings = { ...winSettings, ...saved.window };
+  }
+}
+
+function createWindow(): void {
+  hydrateInitialWindowSettings();
+
+  const wa = screen.getPrimaryDisplay().workArea;
+  const startInDock = winSettings.mode === 'dock';
+  dockExpanded = startInDock ? winSettings.dockPinned || !winSettings.dockAutoCollapse : true;
+
+  const initialBounds: Rectangle = startInDock
+    ? computeDockBounds(dockExpanded)
+    : {
+        x: wa.x + Math.round((wa.width - Math.min(1440, wa.width - 80)) / 2),
+        y: wa.y + Math.round((wa.height - Math.min(900, wa.height - 80)) / 2),
+        width: Math.min(1440, wa.width - 80),
+        height: Math.min(900, wa.height - 80),
+      };
+
+  mainWindow = new BrowserWindow({
+    x: initialBounds.x,
+    y: initialBounds.y,
+    width: initialBounds.width,
+    height: initialBounds.height,
+    minWidth: startInDock ? 48 : 860,
+    minHeight: startInDock ? 360 : 560,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: !startInDock,
+    title: 'Lifeboard',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  applyAlwaysOnTop(winSettings.alwaysOnTop);
+  if (startInDock) {
+    startHoverPoller();
+  }
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  if (devServerUrl && !app.isPackaged) {
+    mainWindow.loadURL(devServerUrl).catch(() => {
+      mainWindow?.loadFile(join(__dirname, '..', 'dist', 'index.html'));
+    });
+  } else {
+    void mainWindow.loadFile(join(__dirname, '..', 'dist', 'index.html'));
+  }
+
+  mainWindow.on('closed', () => {
+    stopHoverPoller();
+    mainWindow = null;
+  });
+}
+
+function registerIpcHandlers(): void {
+  // Window & Edge Dock IPC
+  ipcMain.handle('window:getState', () => getRuntimeState());
+  ipcMain.handle('window:applySettings', (_ev, partial: Partial<WindowSettings>) =>
+    applyWindowSettings(partial)
+  );
+  ipcMain.handle('window:setDockExpanded', (_ev, expanded: boolean) => {
+    setDockExpansion(Boolean(expanded));
+    return getRuntimeState();
+  });
+  ipcMain.handle('window:setDockHoldOpen', (_ev, hold: boolean) => {
+    dockHoldOpen = Boolean(hold);
+    if (dockHoldOpen && winSettings.mode === 'dock' && !dockExpanded) {
+      setDockExpansion(true);
+    }
+  });
+  ipcMain.handle('window:action', (_ev, action: 'minimize' | 'maximize' | 'close') => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (action === 'minimize') {
+      mainWindow.minimize();
+    } else if (action === 'close') {
+      mainWindow.close();
+    } else if (action === 'maximize' && winSettings.mode === 'full') {
+      if (isCustomMaximized && savedNormalBounds) {
+        isCustomMaximized = false;
+        mainWindow.setBounds(savedNormalBounds, false);
+      } else {
+        savedNormalBounds = mainWindow.getBounds();
+        isCustomMaximized = true;
+        mainWindow.setBounds(getActiveDisplayWorkArea(), false);
+      }
+      broadcastWindowState();
+      return getRuntimeState();
+    }
+  });
+
+  // Config persistence
+  ipcMain.handle('config:load', () => readConfig());
+  ipcMain.handle('config:save', (_ev, config: unknown) => writeConfig(config));
+
+  ipcMain.handle('config:export', async (_ev, config: unknown) => {
+    const res = await dialog.showSaveDialog({
+      title: 'Export Lifeboard Layout & Settings',
+      defaultPath: 'lifeboard-backup.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    writeFileSync(res.filePath, JSON.stringify(config, null, 2), 'utf-8');
+    return { ok: true, filePath: res.filePath };
+  });
+
+  ipcMain.handle('config:import', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Import Lifeboard Layout & Settings',
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return { ok: false, canceled: true };
+    try {
+      const parsed = JSON.parse(readFileSync(res.filePaths[0], 'utf-8'));
+      return { ok: true, config: parsed };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  // Secrets
+  ipcMain.handle('secrets:status', () => getSecretsStatus());
+  ipcMain.handle('secrets:set', (_ev, payload: { key: string; value: string }) =>
+    setSecret(payload.key, payload.value)
+  );
+
+  // OS helpers
+  ipcMain.handle('system:openExternal', (_ev, url: string) => {
+    if (
+      typeof url === 'string' &&
+      (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('obsidian://'))
+    ) {
+      return shell.openExternal(url);
+    }
+    return Promise.resolve();
+  });
+
+  ipcMain.handle('system:pickImage', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Choose Background Wallpaper',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const filePath = res.filePaths[0];
+    const ext = extname(filePath).toLowerCase().replace('.', '') || 'png';
+    const mime = ext === 'jpg' ? 'jpeg' : ext;
+    const data = readFileSync(filePath).toString('base64');
+    return `data:image/${mime};base64,${data}`;
+  });
+
+  ipcMain.handle('system:pickIcs', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Import iCalendar (.ics) File',
+      properties: ['openFile'],
+      filters: [{ name: 'iCalendar', extensions: ['ics'] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const filePath = res.filePaths[0];
+    const content = readFileSync(filePath, 'utf-8');
+    const name = filePath.split(/[\\/]/).pop()?.replace(/\.ics$/i, '') || 'Imported Calendar';
+    return { name, content };
+  });
+
+  // Weather
+  ipcMain.handle('weather:search', (_ev, query: string) => searchLocations(query));
+  ipcMain.handle(
+    'weather:fetch',
+    (
+      _ev,
+      params: { latitude: number; longitude: number; locationName: string; units: 'imperial' | 'metric' }
+    ) => fetchWeather(params)
+  );
+
+  // GitHub
+  ipcMain.handle('github:userRepos', (_ev, username: string) => fetchUserRepos(username));
+  ipcMain.handle(
+    'github:tracker',
+    (
+      _ev,
+      params: {
+        repos: string[];
+        username?: string;
+        includeCommits?: boolean;
+        includePrs?: boolean;
+        includeIssues?: boolean;
+      }
+    ) => fetchGitHubTracker(params)
+  );
+
+  // Calendars
+  ipcMain.handle(
+    'calendar:fetchAll',
+    (_ev, params: { sources: CalendarSourceConfig[]; daysBack?: number; daysAhead?: number }) =>
+      fetchAllCalendars(params)
+  );
+
+  // AI
+  ipcMain.handle('ai:chat', (_ev, payload: AiChatRequest) => sendAiChat(payload));
+  ipcMain.handle('ai:ollamaModels', (_ev, baseUrl?: string) => listOllamaModels(baseUrl));
+
+  // WhoisJSON
+  ipcMain.handle(
+    'whois:lookup',
+    (
+      _ev,
+      params: {
+        domains: string[];
+        provider?: WhoisProvider;
+        cacheHours?: number;
+        forceRefresh?: boolean;
+      }
+    ) => lookupWhoisDomains(params)
+  );
+
+  // X / Twitter
+  ipcMain.handle(
+    'twitter:feed',
+    (
+      _ev,
+      params: {
+        mode: 'api' | 'rss';
+        username?: string;
+        rssUrl?: string;
+        maxItems?: number;
+        forceRefresh?: boolean;
+      }
+    ) => fetchTwitterFeed(params)
+  );
+
+  // Telegram
+  ipcMain.handle(
+    'telegram:feed',
+    (
+      _ev,
+      params: {
+        mode: 'public-channels' | 'bot-api';
+        channels?: string[];
+        chatIdFilter?: string;
+        maxItems?: number;
+      }
+    ) => fetchTelegramFeed(params)
+  );
+
+  // Obsidian Local Vault
+  ipcMain.handle('obsidian:pickVault', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Select Obsidian Vault Folder',
+      properties: ['openDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    return res.filePaths[0];
+  });
+  ipcMain.handle(
+    'obsidian:scanVault',
+    (_ev, params: { vaultPath: string; maxNotes?: number; searchQuery?: string }) =>
+      scanObsidianVault(params)
+  );
+  ipcMain.handle(
+    'obsidian:readNote',
+    (_ev, params: { vaultPath: string; relativePath: string }) => readObsidianNote(params)
+  );
+  ipcMain.handle(
+    'obsidian:createNote',
+    (
+      _ev,
+      params: {
+        vaultPath: string;
+        folder?: string;
+        title: string;
+        content: string;
+        tags?: string[];
+      }
+    ) => createObsidianQuickNote(params)
+  );
+  ipcMain.handle(
+    'obsidian:appendDailyNote',
+    (_ev, params: { vaultPath: string; dailyFolder?: string; text: string }) =>
+      appendObsidianDailyNote(params)
+  );
+
+  // Web Search
+  ipcMain.handle('search:web', (_ev, params: { query: string; limit?: number }) =>
+    performWebSearch(params)
+  );
+}
+
+app.whenReady().then(() => {
+  registerIpcHandlers();
+  createWindow();
+
+  // Global shortcut Ctrl+Shift+L to summon/toggle Lifeboard from anywhere
+  try {
+    globalShortcut.register('CommandOrControl+Shift+L', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (winSettings.mode === 'dock') {
+        setDockExpansion(!dockExpanded);
+        if (dockExpanded) mainWindow.focus();
+      } else {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+  } catch {
+    // Shortcut already taken by another app
+  }
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  stopHoverPoller();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

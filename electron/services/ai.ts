@@ -1,0 +1,421 @@
+import { performWebSearch, type WebSearchResultItem } from './search';
+import { getSecret } from './storage';
+
+export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface WidgetContextItem {
+  widgetId: string;
+  widgetType: string;
+  title: string;
+  updatedAt: string;
+  summary: string;
+}
+
+export interface AppStateSummaryForAi {
+  activePageName: string;
+  pages: Array<{ id: string; name: string; widgetCount: number }>;
+  activeWidgets: Array<{ id: string; type: string; title: string }>;
+  themePresetId: string;
+  colorMode: string;
+  accentColor: string;
+  windowMode: 'full' | 'dock';
+  alwaysOnTop: boolean;
+  dockEdge: 'left' | 'right';
+}
+
+export interface LifeboardAiAction {
+  action:
+    | 'add_task'
+    | 'complete_task'
+    | 'remove_task'
+    | 'clear_completed_tasks'
+    | 'add_widget'
+    | 'remove_widget'
+    | 'add_page'
+    | 'switch_page'
+    | 'set_theme'
+    | 'set_window_mode'
+    | 'create_obsidian_note'
+    | 'append_obsidian_daily'
+    | 'open_url'
+    | 'web_search';
+  [key: string]: unknown;
+}
+
+export interface AiChatRequest {
+  provider: AiProvider;
+  model: string;
+  baseUrl?: string;
+  customSystemPrompt?: string;
+  allowWebSearch?: boolean;
+  allowAppActions?: boolean;
+  messages: AiChatMessage[];
+  dashboardContext: WidgetContextItem[];
+  appState?: AppStateSummaryForAi;
+}
+
+export interface AiChatResponse {
+  reply: string;
+  provider: AiProvider;
+  model: string;
+  actions: LifeboardAiAction[];
+  webSources: WebSearchResultItem[];
+  searchedQueries: string[];
+}
+
+function buildSystemPrompt(req: AiChatRequest): string {
+  const now = new Date();
+  const lines: string[] = [
+    'You are the built-in AI assistant inside Lifeboard, the user’s personal desktop life dashboard.',
+    `Current local date & time: ${now.toLocaleString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`,
+    'Answer concisely, helpfully, and accurately using the live dashboard data below whenever relevant.',
+    'If a piece of information is not present in the dashboard context, say so clearly (or search the web if web search is enabled).',
+  ];
+
+  if (req.appState) {
+    const s = req.appState;
+    lines.push(
+      '',
+      '=== LIFEBOARD APP STATE ===',
+      `Active page: "${s.activePageName}" | Pages: ${s.pages.map((p) => `"${p.name}" (${p.widgetCount} widgets)`).join(', ')}`,
+      `Active widgets on this page: ${s.activeWidgets.map((w) => `${w.title} [id=${w.id}, type=${w.type}]`).join('; ') || 'None'}`,
+      `Appearance: preset=${s.themePresetId}, mode=${s.colorMode}, accent=${s.accentColor}`,
+      `Window: mode=${s.windowMode}, alwaysOnTop=${s.alwaysOnTop}, dockEdge=${s.dockEdge}`,
+      'Available widget types: clock, weather, calendar, github, tasks, search, obsidian, whois, twitter, telegram, notes, ai-chat',
+      'Available theme presets: midnight-obsidian, aurora-borealis, cyber-dusk, solar-warmth, nordic-slate, daylight-frost',
+      '=== END APP STATE ==='
+    );
+  }
+
+  if (req.allowAppActions !== false || req.allowWebSearch !== false) {
+    lines.push(
+      '',
+      '=== LIFEBOARD ACTIONS & TOOLS ===',
+      'You can directly assist with Lifeboard by outputting one or more fenced JSON blocks labeled `lifeboard-action`.',
+      'Format (exact JSON inside ```lifeboard-action ... ```):',
+      '```lifeboard-action',
+      '{"action":"add_task","title":"Renew domains","priority":"high","dueDate":"2027-01-05"}',
+      '```',
+      'Only emit actions when the user asks you to do something or when you genuinely need live web info. Always include a short friendly explanation outside the action block.'
+    );
+
+    if (req.allowWebSearch !== false) {
+      lines.push(
+        '',
+        'Web search tool (executed automatically before your final reply):',
+        '- {"action":"web_search","query":"your search query"} — Use this whenever the user asks about current events, live prices, docs, facts you are unsure about, or explicitly asks you to search the web. When calling web_search, output ONLY the lifeboard-action block and wait for the results.'
+      );
+    }
+
+    if (req.allowAppActions !== false) {
+      lines.push(
+        '',
+        'App control actions (executed directly inside Lifeboard):',
+        '- {"action":"add_task","title":"...","priority":"low"|"medium"|"high","dueDate":"YYYY-MM-DD","category":"...","widgetId":"optional"}',
+        '- {"action":"complete_task","taskId":"optional","matchText":"substring of task title","done":true|false,"widgetId":"optional"}',
+        '- {"action":"remove_task","taskId":"optional","matchText":"substring of task title","widgetId":"optional"}',
+        '- {"action":"clear_completed_tasks","widgetId":"optional"}',
+        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|notes|ai-chat","title":"optional"}',
+        '- {"action":"remove_widget","widgetId":"optional","titleMatch":"optional"}',
+        '- {"action":"add_page","name":"Page Name"}',
+        '- {"action":"switch_page","name":"Page Name"}',
+        '- {"action":"set_theme","presetId":"optional","colorMode":"dark|light|system","accentColor":"#hex","backgroundStyle":"mesh|aurora|dots|solid"}',
+        '- {"action":"set_window_mode","mode":"full|dock","alwaysOnTop":true|false,"dockEdge":"left|right","dockPinned":true|false}',
+        '- {"action":"create_obsidian_note","title":"...","content":"...","tags":["optional"]}',
+        '- {"action":"append_obsidian_daily","text":"..."}',
+        '- {"action":"open_url","url":"https://..."}'
+      );
+    }
+    lines.push('=== END ACTIONS ===');
+  }
+
+  if (req.customSystemPrompt && req.customSystemPrompt.trim()) {
+    lines.push('', 'User custom instructions:', req.customSystemPrompt.trim());
+  }
+
+  if (req.dashboardContext.length > 0) {
+    lines.push('', '=== LIVE DASHBOARD CONTEXT ===');
+    for (const ctx of req.dashboardContext) {
+      lines.push(`\n[${ctx.title} (type=${ctx.widgetType}, id=${ctx.widgetId}) | updated ${ctx.updatedAt}]`);
+      lines.push(ctx.summary);
+    }
+    lines.push('=== END DASHBOARD CONTEXT ===');
+  } else {
+    lines.push('', '(No live dashboard widgets are currently shared with you.)');
+  }
+
+  return lines.join('\n');
+}
+
+function parseActionBlocks(rawText: string): {
+  cleanText: string;
+  actions: LifeboardAiAction[];
+} {
+  const actions: LifeboardAiAction[] = [];
+  const regex = /```lifeboard-action\s*([\s\S]*?)```/gi;
+  const cleanText = rawText
+    .replace(regex, (_match, jsonBody: string) => {
+      try {
+        const parsed = JSON.parse(jsonBody.trim()) as unknown;
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item && typeof item === 'object' && 'action' in item) {
+              actions.push(item as LifeboardAiAction);
+            }
+          }
+        } else if (parsed && typeof parsed === 'object' && 'action' in parsed) {
+          actions.push(parsed as LifeboardAiAction);
+        }
+      } catch {
+        // Ignore malformed JSON block
+      }
+      return '';
+    })
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return { cleanText, actions };
+}
+
+export async function listOllamaModels(baseUrl?: string): Promise<string[]> {
+  const root = (baseUrl?.trim() || 'http://localhost:11434').replace(/\/+$/, '');
+  const res = await fetch(`${root}/api/tags`);
+  if (!res.ok) {
+    throw new Error(`Ollama responded with ${res.status}`);
+  }
+  const json = (await res.json()) as { models?: Array<{ name: string }> };
+  return (json.models ?? []).map((m) => m.name);
+}
+
+async function callProviderRaw(
+  provider: AiProvider,
+  model: string,
+  baseUrl: string | undefined,
+  systemPrompt: string,
+  messages: AiChatMessage[]
+): Promise<string> {
+  if (provider === 'gemini') {
+    const apiKey = getSecret('geminiApiKey');
+    if (!apiKey) {
+      throw new Error('Gemini API key is missing. Add it in Customize -> AI & API Keys.');
+    }
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents: messages.map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }],
+        })),
+      }),
+    });
+
+    const data = (await res.json()) as {
+      error?: { message?: string };
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    if (!res.ok) {
+      throw new Error(data.error?.message || `Gemini API error (${res.status})`);
+    }
+    return (
+      data.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text ?? '')
+        .join('')
+        .trim() || ''
+    );
+  }
+
+  if (provider === 'openai') {
+    const apiKey = getSecret('openaiApiKey');
+    const root = (baseUrl?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const isLocalEndpoint = root.includes('localhost') || root.includes('127.0.0.1');
+    if (!apiKey && !isLocalEndpoint) {
+      throw new Error('OpenAI API key is missing. Add it in Customize -> AI & API Keys.');
+    }
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    const res = await fetch(`${root}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...messages.map((m) => ({ role: m.role, content: m.content })),
+        ],
+      }),
+    });
+
+    const data = (await res.json()) as {
+      error?: { message?: string };
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    if (!res.ok) {
+      throw new Error(data.error?.message || `OpenAI API error (${res.status})`);
+    }
+    return data.choices?.[0]?.message?.content?.trim() || '';
+  }
+
+  if (provider === 'anthropic') {
+    const apiKey = getSecret('anthropicApiKey');
+    if (!apiKey) {
+      throw new Error('Anthropic API key is missing. Add it in Customize -> AI & API Keys.');
+    }
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 2048,
+        system: systemPrompt,
+        messages: messages.map((m) => ({ role: m.role, content: m.content })),
+      }),
+    });
+
+    const data = (await res.json()) as {
+      error?: { message?: string };
+      content?: Array<{ type: string; text?: string }>;
+    };
+    if (!res.ok) {
+      throw new Error(data.error?.message || `Anthropic API error (${res.status})`);
+    }
+    return (
+      data.content
+        ?.filter((b) => b.type === 'text')
+        .map((b) => b.text ?? '')
+        .join('\n')
+        .trim() || ''
+    );
+  }
+
+  // Ollama local
+  const root = (baseUrl?.trim() || 'http://localhost:11434').replace(/\/+$/, '');
+  const res = await fetch(`${root}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      stream: false,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...messages.map((m) => ({ role: m.role, content: m.content })),
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Ollama error (${res.status}): ${errText || 'Is Ollama running?'}`);
+  }
+  const data = (await res.json()) as { message?: { content?: string } };
+  return data.message?.content?.trim() || '';
+}
+
+export async function sendAiChat(req: AiChatRequest): Promise<AiChatResponse> {
+  const model = req.model.trim();
+  if (!model) {
+    throw new Error('Please configure a model name in AI settings.');
+  }
+
+  const systemPrompt = buildSystemPrompt(req);
+  const workingMessages: AiChatMessage[] = [...req.messages];
+  const collectedActions: LifeboardAiAction[] = [];
+  const webSources: WebSearchResultItem[] = [];
+  const searchedQueries: string[] = [];
+
+  // Allow up to 2 tool-use rounds for web_search before producing final answer
+  for (let round = 0; round < 3; round++) {
+    const rawReply = await callProviderRaw(
+      req.provider,
+      model,
+      req.baseUrl,
+      systemPrompt,
+      workingMessages
+    );
+
+    const { cleanText, actions } = parseActionBlocks(rawReply);
+    const searchActions =
+      req.allowWebSearch !== false && round < 2
+        ? actions.filter((a) => a.action === 'web_search' && typeof a.query === 'string' && a.query.trim())
+        : [];
+    const appActions = actions.filter((a) => a.action !== 'web_search');
+    collectedActions.push(...appActions);
+
+    if (searchActions.length > 0) {
+      const searchResultBlocks: string[] = [];
+      for (const sa of searchActions.slice(0, 2)) {
+        const q = String(sa.query).trim();
+        searchedQueries.push(q);
+        try {
+          const searchRes = await performWebSearch({ query: q, limit: 5 });
+          webSources.push(...searchRes.results);
+          const formatted = searchRes.results
+            .map((r, idx) => `${idx + 1}. ${r.title}\n   URL: ${r.url}\n   Snippet: ${r.snippet}`)
+            .join('\n');
+          searchResultBlocks.push(
+            `Web search results for "${q}":\n${formatted || '(No results returned)'}`
+          );
+        } catch (err) {
+          searchResultBlocks.push(
+            `Web search for "${q}" failed: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+      }
+
+      workingMessages.push(
+        { role: 'assistant', content: rawReply },
+        {
+          role: 'user',
+          content: `[LIFEBOARD WEB SEARCH RESULTS]\n${searchResultBlocks.join('\n\n')}\n\nNow answer the user clearly using these live web results (do not call web_search again unless essential).`,
+        }
+      );
+      continue;
+    }
+
+    const finalReply =
+      cleanText ||
+      (collectedActions.length > 0
+        ? 'Done — I applied the requested update(s) in Lifeboard.'
+        : '(Empty response)');
+
+    // Deduplicate web sources by URL
+    const seenUrls = new Set<string>();
+    const uniqueSources = webSources.filter((s) => {
+      if (seenUrls.has(s.url)) return false;
+      seenUrls.add(s.url);
+      return true;
+    });
+
+    return {
+      reply: finalReply,
+      provider: req.provider,
+      model,
+      actions: req.allowAppActions === false ? [] : collectedActions,
+      webSources: uniqueSources.slice(0, 6),
+      searchedQueries,
+    };
+  }
+
+  return {
+    reply: 'Finished web lookup.',
+    provider: req.provider,
+    model,
+    actions: req.allowAppActions === false ? [] : collectedActions,
+    webSources: webSources.slice(0, 6),
+    searchedQueries,
+  };
+}
