@@ -108,6 +108,29 @@ const api = {
   // Web / Google Search
   webSearch: (params: { query: string; limit?: number }) =>
     ipcRenderer.invoke('search:web', params),
+
+  // RSS, Audiobookshelf & n8n
+  fetchRssFeeds: (params: { sources: unknown[]; maxItems?: number }) =>
+    ipcRenderer.invoke('rss:fetch', params),
+  fetchAudiobookshelf: (params: { serverUrl: string; limit?: number }) =>
+    ipcRenderer.invoke('abs:fetch', params),
+  fetchN8nDashboard: (params: { serverUrl: string; limit?: number; statusFilter?: string }) =>
+    ipcRenderer.invoke('n8n:fetch', params),
+  toggleN8nWorkflow: (params: { serverUrl: string; workflowId: string; active: boolean }) =>
+    ipcRenderer.invoke('n8n:toggleWorkflow', params),
+
+  // Software Auto-Updater
+  getUpdaterState: () => ipcRenderer.invoke('updater:getState'),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  installUpdateNow: () => ipcRenderer.invoke('updater:install'),
+  onUpdaterStateChange: (cb: (state: unknown) => void) => {
+    const listener = (_ev: Electron.IpcRendererEvent, state: unknown) => cb(state);
+    ipcRenderer.on('updater:stateChanged', listener);
+    return () => {
+      ipcRenderer.removeListener('updater:stateChanged', listener);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('lifeboard', api);

@@ -4,6 +4,7 @@ import { BentoGrid } from './components/BentoGrid';
 import { CustomizeModal } from './components/CustomizeModal';
 import { DockShell } from './components/DockShell';
 import { TopBar } from './components/TopBar';
+import { UpdateBanner } from './components/UpdateBanner';
 import { WidgetCatalogModal } from './components/WidgetCatalogModal';
 import { WidgetSettingsModal } from './components/WidgetSettingsModal';
 import { bridge } from './services/bridge';
@@ -22,6 +23,7 @@ import type {
   TaskPriority,
   TasksWidgetConfig,
   ThemeConfig,
+  UpdaterState,
   WidgetInstance,
   WidgetType,
   WindowSettingsConfig,
@@ -71,6 +73,13 @@ function DashboardAppInner(): React.ReactElement {
     dockEdge: 'right',
     isMaximized: false,
   });
+  const [updater, setUpdater] = useState<UpdaterState>({
+    phase: 'idle',
+    currentVersion: '0.1.0',
+    releaseUrl: 'https://github.com/asterling8516/lifeboard/releases',
+    canAutoInstall: false,
+  });
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const configRef = useRef<AppConfig>(config);
   configRef.current = config;
@@ -79,6 +88,12 @@ function DashboardAppInner(): React.ReactElement {
   useEffect(() => {
     bridge.getWindowState().then(setDockState).catch(() => {});
     return bridge.onWindowStateChange((next) => setDockState(next));
+  }, []);
+
+  // Sync software updater state with Electron main process
+  useEffect(() => {
+    bridge.getUpdaterState().then(setUpdater).catch(() => {});
+    return bridge.onUpdaterStateChange((next) => setUpdater(next));
   }, []);
 
   // Keep dock expanded whenever any modal dialog is open
@@ -671,6 +686,26 @@ function DashboardAppInner(): React.ReactElement {
     [appStateForAi, executeAiActions]
   );
 
+  const handleCheckForUpdates = () => {
+    setDismissedUpdateVersion(null);
+    bridge.checkForUpdates().then(setUpdater).catch(() => {});
+  };
+
+  const handleDownloadUpdate = () => {
+    bridge.downloadUpdate().then(setUpdater).catch(() => {});
+  };
+
+  const handleInstallUpdate = () => {
+    void bridge.installUpdateNow();
+  };
+
+  const showUpdateBanner = Boolean(
+    (updater.phase === 'available' ||
+      updater.phase === 'downloading' ||
+      updater.phase === 'downloaded') &&
+      updater.availableVersion !== dismissedUpdateVersion
+  );
+
   const isDockMode = config.window.mode === 'dock';
 
   return (
@@ -686,6 +721,13 @@ function DashboardAppInner(): React.ReactElement {
           windowSettings={config.window}
           globalAi={config.ai}
           userName={config.theme.userName}
+          updater={updater}
+          showUpdateBanner={showUpdateBanner}
+          onDownloadUpdate={handleDownloadUpdate}
+          onInstallUpdate={handleInstallUpdate}
+          onDismissUpdateBanner={() =>
+            setDismissedUpdateVersion(updater.availableVersion ?? 'dismissed')
+          }
           onSelectPage={(pageId) => setConfig((prev) => ({ ...prev, activePageId: pageId }))}
           onUpdateWidgetConfig={handleUpdateWidgetConfig}
           onOpenWidgetSettings={(id) => setSettingsWidgetId(id)}
@@ -717,6 +759,7 @@ function DashboardAppInner(): React.ReactElement {
             userName={config.theme.userName}
             alwaysOnTop={config.window.alwaysOnTop}
             isMaximized={dockState.isMaximized}
+            updater={updater}
             onSelectPage={(pageId) => setConfig((prev) => ({ ...prev, activePageId: pageId }))}
             onAddPage={handleAddPage}
             onRenamePage={handleRenamePage}
@@ -729,9 +772,26 @@ function DashboardAppInner(): React.ReactElement {
             onWindowAction={handleWindowAction}
             onOpenCatalog={() => setCatalogOpen(true)}
             onOpenCustomize={() => setCustomizeOpen(true)}
+            onOpenUpdateAction={() => {
+              if (updater.phase === 'downloaded') {
+                handleInstallUpdate();
+              } else {
+                handleDownloadUpdate();
+              }
+            }}
           />
 
           <main className="dashboard-main">
+            {showUpdateBanner ? (
+              <UpdateBanner
+                updater={updater}
+                onDownload={handleDownloadUpdate}
+                onInstall={handleInstallUpdate}
+                onDismiss={() =>
+                  setDismissedUpdateVersion(updater.availableVersion ?? 'dismissed')
+                }
+              />
+            ) : null}
             {editMode ? (
               <div className="edit-banner">
                 <div>
@@ -806,6 +866,10 @@ function DashboardAppInner(): React.ReactElement {
         open={customizeOpen}
         onClose={() => setCustomizeOpen(false)}
         config={config}
+        updater={updater}
+        onCheckForUpdates={handleCheckForUpdates}
+        onDownloadUpdate={handleDownloadUpdate}
+        onInstallUpdate={handleInstallUpdate}
         onUpdateTheme={handleUpdateTheme}
         onUpdateAi={handleUpdateAi}
         onUpdateWindow={handleUpdateWindow}

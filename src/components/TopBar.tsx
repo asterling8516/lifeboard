@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowDownCircle,
   Check,
   Edit3,
   FolderPlus,
@@ -17,7 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { DashboardPage } from '../types/dashboard';
+import type { DashboardPage, UpdaterState } from '../types/dashboard';
 
 interface TopBarProps {
   pages: DashboardPage[];
@@ -27,6 +28,7 @@ interface TopBarProps {
   userName: string;
   alwaysOnTop: boolean;
   isMaximized: boolean;
+  updater: UpdaterState;
   onSelectPage: (pageId: string) => void;
   onAddPage: (name: string) => void;
   onRenamePage: (pageId: string, name: string) => void;
@@ -37,6 +39,7 @@ interface TopBarProps {
   onWindowAction: (action: 'minimize' | 'maximize' | 'close') => void;
   onOpenCatalog: () => void;
   onOpenCustomize: () => void;
+  onOpenUpdateAction: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -47,6 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   userName,
   alwaysOnTop,
   isMaximized,
+  updater,
   onSelectPage,
   onAddPage,
   onRenamePage,
@@ -57,6 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onWindowAction,
   onOpenCatalog,
   onOpenCustomize,
+  onOpenUpdateAction,
 }) => {
   const [creatingPage, setCreatingPage] = useState(false);
   const [newPageName, setNewPageName] = useState('');
@@ -219,6 +224,22 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="top-bar-actions">
+        {updater.phase === 'available' || updater.phase === 'downloaded' ? (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={onOpenUpdateAction}
+            title={`Lifeboard v${updater.availableVersion} is ${updater.phase === 'downloaded' ? 'ready to install' : 'available'}`}
+          >
+            <ArrowDownCircle size={14} />
+            <span>
+              {updater.phase === 'downloaded'
+                ? `Install v${updater.availableVersion}`
+                : `Update v${updater.availableVersion}`}
+            </span>
+          </button>
+        ) : null}
+
         <button
           type="button"
           className="btn"

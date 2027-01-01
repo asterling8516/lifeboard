@@ -17,9 +17,11 @@ import type {
   AiGlobalSettings,
   DashboardPage,
   DockRuntimeState,
+  UpdaterState,
   WindowSettingsConfig,
 } from '../types/dashboard';
 import { getWidgetDefinition } from '../widgets/registry';
+import { UpdateBanner } from './UpdateBanner';
 
 interface DockShellProps {
   pages: DashboardPage[];
@@ -28,6 +30,11 @@ interface DockShellProps {
   windowSettings: WindowSettingsConfig;
   globalAi: AiGlobalSettings;
   userName: string;
+  updater: UpdaterState;
+  showUpdateBanner: boolean;
+  onDownloadUpdate: () => void;
+  onInstallUpdate: () => void;
+  onDismissUpdateBanner: () => void;
   onSelectPage: (pageId: string) => void;
   onUpdateWidgetConfig: (widgetId: string, partial: Record<string, unknown>) => void;
   onOpenWidgetSettings: (widgetId: string) => void;
@@ -44,6 +51,11 @@ export const DockShell: React.FC<DockShellProps> = ({
   windowSettings,
   globalAi,
   userName,
+  updater,
+  showUpdateBanner,
+  onDownloadUpdate,
+  onInstallUpdate,
+  onDismissUpdateBanner,
   onSelectPage,
   onUpdateWidgetConfig,
   onOpenWidgetSettings,
@@ -270,6 +282,16 @@ export const DockShell: React.FC<DockShellProps> = ({
               </button>
             ))}
           </div>
+        ) : null}
+
+        {showUpdateBanner ? (
+          <UpdateBanner
+            updater={updater}
+            compact
+            onDownload={onDownloadUpdate}
+            onInstall={onInstallUpdate}
+            onDismiss={onDismissUpdateBanner}
+          />
         ) : null}
       </div>
 

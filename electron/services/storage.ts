@@ -11,7 +11,9 @@ export type SecretKey =
   | 'xBearerToken'
   | 'telegramBotToken'
   | 'googleSearchApiKey'
-  | 'googleSearchCx';
+  | 'googleSearchCx'
+  | 'audiobookshelfToken'
+  | 'n8nApiKey';
 
 interface StoredSecretsFile {
   encrypted: boolean;

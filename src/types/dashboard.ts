@@ -10,7 +10,10 @@ export type WidgetType =
   | 'telegram'
   | 'obsidian'
   | 'tasks'
-  | 'search';
+  | 'search'
+  | 'rss'
+  | 'audiobookshelf'
+  | 'n8n';
 
 export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
 
@@ -140,6 +143,34 @@ export interface GoogleSearchWidgetConfig {
   history: string[];
 }
 
+export interface RssFeedSourceConfig {
+  id: string;
+  name: string;
+  url: string;
+  color: string;
+  enabled: boolean;
+}
+
+export interface RssWidgetConfig {
+  sources: RssFeedSourceConfig[];
+  maxItems: number;
+  refreshMinutes: number;
+}
+
+export interface AudiobookshelfWidgetConfig {
+  serverUrl: string;
+  limit: number;
+  refreshMinutes: number;
+  defaultTab: 'in-progress' | 'recent';
+}
+
+export interface N8nWidgetConfig {
+  serverUrl: string;
+  limit: number;
+  refreshMinutes: number;
+  defaultTab: 'executions' | 'workflows';
+}
+
 export type AnyWidgetConfig =
   | ClockWidgetConfig
   | WeatherWidgetConfig
@@ -152,7 +183,10 @@ export type AnyWidgetConfig =
   | TelegramWidgetConfig
   | ObsidianWidgetConfig
   | TasksWidgetConfig
-  | GoogleSearchWidgetConfig;
+  | GoogleSearchWidgetConfig
+  | RssWidgetConfig
+  | AudiobookshelfWidgetConfig
+  | N8nWidgetConfig;
 
 export interface WidgetInstance {
   id: string;
@@ -228,6 +262,28 @@ export interface DockRuntimeState {
   alwaysOnTop: boolean;
   dockEdge: 'left' | 'right';
   isMaximized: boolean;
+}
+
+export type UpdaterPhase =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export interface UpdaterState {
+  phase: UpdaterPhase;
+  currentVersion: string;
+  availableVersion?: string;
+  releaseNotes?: string;
+  releaseUrl: string;
+  downloadPercent?: number;
+  bytesPerSecond?: number;
+  canAutoInstall: boolean;
+  lastCheckedAt?: string;
+  error?: string;
 }
 
 export interface AppConfig {
@@ -369,6 +425,91 @@ export interface WebSearchResponse {
   fetchedAt: string;
   results: WebSearchResultItem[];
   googleUrl: string;
+}
+
+export interface RssArticleItem {
+  id: string;
+  feedId: string;
+  feedName: string;
+  feedColor: string;
+  title: string;
+  link: string;
+  snippet: string;
+  publishedAt: string;
+  author?: string;
+}
+
+export interface RssFetchResponse {
+  fetchedAt: string;
+  items: RssArticleItem[];
+  errors: Array<{ feedId: string; feedName: string; message: string }>;
+}
+
+export interface AbsItemSummary {
+  id: string;
+  title: string;
+  author: string;
+  mediaType: string;
+  durationSec: number;
+  currentTimeSec: number;
+  progress: number;
+  isFinished: boolean;
+  lastUpdate?: string;
+  addedAt?: string;
+  coverDataUrl?: string;
+  webUrl: string;
+}
+
+export interface AbsDashboardResponse {
+  fetchedAt: string;
+  serverUrl: string;
+  missingToken?: boolean;
+  missingUrl?: boolean;
+  inProgress: AbsItemSummary[];
+  recentlyAdded: AbsItemSummary[];
+  stats: {
+    todaySec: number;
+    totalSec: number;
+  };
+  error?: string;
+}
+
+export interface N8nExecutionItem {
+  id: string;
+  workflowId: string;
+  workflowName: string;
+  status: string;
+  mode: string;
+  startedAt: string;
+  stoppedAt?: string;
+  durationMs?: number;
+  webUrl: string;
+}
+
+export interface N8nWorkflowItem {
+  id: string;
+  name: string;
+  active: boolean;
+  isArchived?: boolean;
+  nodeCount: number;
+  updatedAt: string;
+  webUrl: string;
+}
+
+export interface N8nDashboardResponse {
+  fetchedAt: string;
+  serverUrl: string;
+  missingUrl?: boolean;
+  missingApiKey?: boolean;
+  executions: N8nExecutionItem[];
+  workflows: N8nWorkflowItem[];
+  summary: {
+    activeWorkflows: number;
+    totalWorkflows: number;
+    recentSuccess: number;
+    recentErrors: number;
+    recentRunning: number;
+  };
 }
 
 export interface AppStateSummaryForAi {
@@ -596,6 +737,33 @@ export interface LifeboardBridge {
 
   // Web / Google Search
   webSearch: (params: { query: string; limit?: number }) => Promise<WebSearchResponse>;
+
+  // RSS, Audiobookshelf & n8n
+  fetchRssFeeds: (params: {
+    sources: RssFeedSourceConfig[];
+    maxItems?: number;
+  }) => Promise<RssFetchResponse>;
+  fetchAudiobookshelf: (params: {
+    serverUrl: string;
+    limit?: number;
+  }) => Promise<AbsDashboardResponse>;
+  fetchN8nDashboard: (params: {
+    serverUrl: string;
+    limit?: number;
+    statusFilter?: string;
+  }) => Promise<N8nDashboardResponse>;
+  toggleN8nWorkflow: (params: {
+    serverUrl: string;
+    workflowId: string;
+    active: boolean;
+  }) => Promise<{ ok: boolean; active: boolean }>;
+
+  // Software Auto-Updater
+  getUpdaterState: () => Promise<UpdaterState>;
+  checkForUpdates: () => Promise<UpdaterState>;
+  downloadUpdate: () => Promise<UpdaterState>;
+  installUpdateNow: () => Promise<void>;
+  onUpdaterStateChange: (cb: (state: UpdaterState) => void) => () => void;
 }
 
 declare global {

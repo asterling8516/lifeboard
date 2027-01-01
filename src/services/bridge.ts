@@ -7,6 +7,7 @@ import type {
   LifeboardBridge,
   TelegramFeedResponse,
   TwitterFeedResponse,
+  UpdaterState,
   WeatherForecastResult,
   WhoisLookupResponse,
 } from '../types/dashboard';
@@ -207,6 +208,56 @@ const browserFallback: LifeboardBridge = {
       results: [],
       googleUrl: `https://www.google.com/search?q=${encodeURIComponent(params.query)}`,
     };
+  },
+  async fetchRssFeeds() {
+    return { fetchedAt: new Date().toISOString(), items: [], errors: [] };
+  },
+  async fetchAudiobookshelf() {
+    return {
+      fetchedAt: new Date().toISOString(),
+      serverUrl: '',
+      missingUrl: true,
+      inProgress: [],
+      recentlyAdded: [],
+      stats: { todaySec: 0, totalSec: 0 },
+    };
+  },
+  async fetchN8nDashboard() {
+    return {
+      fetchedAt: new Date().toISOString(),
+      serverUrl: '',
+      missingUrl: true,
+      executions: [],
+      workflows: [],
+      summary: { activeWorkflows: 0, totalWorkflows: 0, recentSuccess: 0, recentErrors: 0, recentRunning: 0 },
+    };
+  },
+  async toggleN8nWorkflow() {
+    throw new Error('n8n control requires the Electron desktop app.');
+  },
+  async getUpdaterState(): Promise<UpdaterState> {
+    return {
+      phase: 'idle',
+      currentVersion: '0.1.0',
+      releaseUrl: 'https://github.com/asterling8516/lifeboard/releases',
+      canAutoInstall: false,
+    };
+  },
+  async checkForUpdates(): Promise<UpdaterState> {
+    return {
+      phase: 'not-available',
+      currentVersion: '0.1.0',
+      releaseUrl: 'https://github.com/asterling8516/lifeboard/releases',
+      canAutoInstall: false,
+      lastCheckedAt: new Date().toISOString(),
+    };
+  },
+  async downloadUpdate(): Promise<UpdaterState> {
+    return this.getUpdaterState();
+  },
+  async installUpdateNow() {},
+  onUpdaterStateChange() {
+    return () => {};
   },
 };
 

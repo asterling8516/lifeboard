@@ -25,6 +25,9 @@ A deeply customizable cross-platform (**Windows & Linux**) personal life dashboa
 - **Domain Expiry (WhoisJSON)**: Monitors domains via WhoisJSON with local disk caching—displays domains expiring within 90/60/30 days, or automatically lists the next 3 soonest-expiring domains when all are clear.
 - **X / Twitter Feed**: Glanceable account feed supporting both RSS/Nitter/RSSHub (no API key) and official X API v2 Bearer Token.
 - **Telegram Feed**: Stream public Telegram channels (no token needed) or private channels/groups via a `@BotFather` token.
+- **RSS Feed Reader**: Subscribe to blogs, news, Reddit `.rss`, YouTube channels, and Atom feeds in one color-coded reader.
+- **Audiobookshelf**: Continue listening progress, cover art, recently added library items, and daily/total listening stats from your Audiobookshelf server.
+- **n8n Executions**: Monitor live n8n workflow runs, spot failures instantly, and activate or pause workflows directly from your dashboard.
 - **Quick Scratchpad**: Lightweight checklist or freeform notes pad synced to AI context.
 - **Lifeboard AI Chat**: Multi-provider assistant with live dashboard context, Web Search, and App Control.
 
@@ -41,15 +44,29 @@ npm run dev
 npm start
 ```
 
-## Building Installers (Windows & Linux)
+## Building Installers & Automated GitHub Releases
 
 ```bash
-# Windows (NSIS installer + portable exe)
+# Local Windows build (NSIS installer + portable exe)
 npm run dist:win
 
-# Linux (AppImage + .deb)
+# Local Linux build (AppImage + .deb)
 npm run dist:linux
 ```
+
+### Publishing a New Release (GitHub Actions + Auto-Update)
+
+Lifeboard ships with `.github/workflows/release.yml` and built-in `electron-updater` support pointing at GitHub Releases:
+
+```bash
+# 1. Bump version in package.json (e.g. 0.2.0) and commit
+npm version patch   # or minor / major (creates commit + vX.Y.Z tag)
+
+# 2. Push commit and tag to GitHub
+git push origin main --follow-tags
+```
+
+GitHub Actions will automatically build Windows (`.exe` NSIS installer + Portable `.exe`) and Linux (`.AppImage` + `.deb`) packages along with `latest.yml` / `latest-linux.yml` auto-update manifests and publish them as a GitHub Release. Installed copies of Lifeboard will automatically detect the update, show an in-app update banner, download the update with progress, and restart to install it.
 
 ## Security & Secrets
 

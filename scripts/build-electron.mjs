@@ -17,7 +17,7 @@ await Promise.all([
     platform: 'node',
     format: 'cjs',
     target: 'node20',
-    external: ['electron'],
+    external: ['electron', 'electron-updater'],
     sourcemap: true,
   }),
   build({
@@ -27,7 +27,7 @@ await Promise.all([
     platform: 'node',
     format: 'cjs',
     target: 'node20',
-    external: ['electron'],
+    external: ['electron', 'electron-updater'],
     sourcemap: true,
   }),
 ]);

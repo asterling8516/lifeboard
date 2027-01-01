@@ -11,18 +11,30 @@ import {
 import { readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { sendAiChat, listOllamaModels, type AiChatRequest } from './services/ai';
+import { fetchAudiobookshelf } from './services/audiobookshelf';
 import { fetchAllCalendars, type CalendarSourceConfig } from './services/calendar';
 import { fetchGitHubTracker, fetchUserRepos } from './services/github';
+import { fetchN8nDashboard, toggleN8nWorkflow } from './services/n8n';
 import {
   appendObsidianDailyNote,
   createObsidianQuickNote,
   readObsidianNote,
   scanObsidianVault,
 } from './services/obsidian';
+import { fetchRssFeeds, type RssFeedSourceConfig } from './services/rss';
 import { performWebSearch } from './services/search';
 import { getSecretsStatus, readConfig, setSecret, writeConfig } from './services/storage';
 import { fetchTelegramFeed } from './services/telegram';
 import { fetchTwitterFeed } from './services/twitter';
+import {
+  checkForUpdates,
+  downloadUpdate,
+  getUpdaterState,
+  initUpdater,
+  installUpdateNow,
+  onUpdaterStateChange,
+  stopUpdater,
+} from './services/updater';
 import { fetchWeather, searchLocations } from './services/weather';
 import { lookupWhoisDomains, type WhoisProvider } from './services/whois';
 
@@ -558,11 +570,49 @@ function registerIpcHandlers(): void {
   ipcMain.handle('search:web', (_ev, params: { query: string; limit?: number }) =>
     performWebSearch(params)
   );
+
+  // RSS Feeds
+  ipcMain.handle(
+    'rss:fetch',
+    (_ev, params: { sources: RssFeedSourceConfig[]; maxItems?: number }) =>
+      fetchRssFeeds(params)
+  );
+
+  // Audiobookshelf
+  ipcMain.handle(
+    'abs:fetch',
+    (_ev, params: { serverUrl: string; limit?: number }) => fetchAudiobookshelf(params)
+  );
+
+  // n8n
+  ipcMain.handle(
+    'n8n:fetch',
+    (_ev, params: { serverUrl: string; limit?: number; statusFilter?: string }) =>
+      fetchN8nDashboard(params)
+  );
+  ipcMain.handle(
+    'n8n:toggleWorkflow',
+    (_ev, params: { serverUrl: string; workflowId: string; active: boolean }) =>
+      toggleN8nWorkflow(params)
+  );
+
+  // Software Auto-Updater
+  ipcMain.handle('updater:getState', () => getUpdaterState());
+  ipcMain.handle('updater:check', () => checkForUpdates());
+  ipcMain.handle('updater:download', () => downloadUpdate());
+  ipcMain.handle('updater:install', () => installUpdateNow());
 }
 
 app.whenReady().then(() => {
   registerIpcHandlers();
   createWindow();
+
+  onUpdaterStateChange((next) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('updater:stateChanged', next);
+    }
+  });
+  initUpdater();
 
   // Global shortcut Ctrl+Shift+L to summon/toggle Lifeboard from anywhere
   try {
@@ -591,6 +641,7 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   stopHoverPoller();
+  stopUpdater();
 });
 
 app.on('window-all-closed', () => {

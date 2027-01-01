@@ -9,9 +9,12 @@ import {
   CloudSun,
   GitBranch,
   Globe,
+  Headphones,
+  Rss,
   Search,
   Send,
   StickyNote,
+  Workflow,
 } from 'lucide-react';
 import type {
   AiGlobalSettings,
@@ -20,12 +23,15 @@ import type {
   WidgetType,
 } from '../types/dashboard';
 import { AiChatWidget, AiChatWidgetSettings } from './AiChatWidget';
+import { AudiobookshelfWidget, AudiobookshelfWidgetSettings } from './AudiobookshelfWidget';
 import { CalendarWidget, CalendarWidgetSettings } from './CalendarWidget';
 import { ClockWidget, ClockWidgetSettings } from './ClockWidget';
 import { GitHubWidget, GitHubWidgetSettings } from './GitHubWidget';
 import { GoogleSearchWidget, GoogleSearchWidgetSettings } from './GoogleSearchWidget';
+import { N8nWidget, N8nWidgetSettings } from './N8nWidget';
 import { NotesWidget, NotesWidgetSettings } from './NotesWidget';
 import { ObsidianWidget, ObsidianWidgetSettings } from './ObsidianWidget';
+import { RssWidget, RssWidgetSettings } from './RssWidget';
 import { TasksWidget, TasksWidgetSettings } from './TasksWidget';
 import { TelegramWidget, TelegramWidgetSettings } from './TelegramWidget';
 import { TwitterWidget, TwitterWidgetSettings } from './TwitterWidget';
@@ -278,6 +284,56 @@ export const WIDGET_DEFINITIONS: WidgetDefinition[] = [
     }),
     component: GoogleSearchWidget,
     settingsComponent: GoogleSearchWidgetSettings,
+  },
+  {
+    type: 'rss',
+    name: 'RSS Feed Reader',
+    description: 'Subscribe to blogs, news, Reddit .rss, YouTube channels, and Atom feeds in one color-coded reader.',
+    category: 'Social',
+    icon: Rss,
+    defaultSize: { w: 4, h: 4 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      sources: [],
+      maxItems: 25,
+      refreshMinutes: 15,
+    }),
+    component: RssWidget,
+    settingsComponent: RssWidgetSettings,
+  },
+  {
+    type: 'audiobookshelf',
+    name: 'Audiobookshelf',
+    description: 'Continue listening progress, cover art, recently added library items, and daily listening stats from your Audiobookshelf server.',
+    category: 'Essentials',
+    icon: Headphones,
+    defaultSize: { w: 4, h: 4 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      serverUrl: '',
+      limit: 8,
+      refreshMinutes: 15,
+      defaultTab: 'in-progress',
+    }),
+    component: AudiobookshelfWidget,
+    settingsComponent: AudiobookshelfWidgetSettings,
+  },
+  {
+    type: 'n8n',
+    name: 'n8n Executions',
+    description: 'Monitor live n8n workflow executions, spot failures instantly, and activate or pause workflows right from your dashboard.',
+    category: 'Developer',
+    icon: Workflow,
+    defaultSize: { w: 4, h: 4 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      serverUrl: '',
+      limit: 20,
+      refreshMinutes: 3,
+      defaultTab: 'executions',
+    }),
+    component: N8nWidget,
+    settingsComponent: N8nWidgetSettings,
   },
 ];
 

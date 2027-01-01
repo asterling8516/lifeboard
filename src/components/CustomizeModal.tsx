@@ -1,13 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  ArrowDownCircle,
   Bot,
   CheckCircle2,
   Download,
+  ExternalLink,
   Image,
   KeyRound,
   Palette,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Sliders,
   Upload,
 } from 'lucide-react';
@@ -19,6 +23,7 @@ import type {
   AppConfig,
   BackgroundStyle,
   ThemeConfig,
+  UpdaterState,
   WindowSettingsConfig,
 } from '../types/dashboard';
 import { ModalDialog } from './ModalDialog';
@@ -27,6 +32,10 @@ interface CustomizeModalProps {
   open: boolean;
   onClose: () => void;
   config: AppConfig;
+  updater: UpdaterState;
+  onCheckForUpdates: () => void;
+  onDownloadUpdate: () => void;
+  onInstallUpdate: () => void;
   onUpdateTheme: (partial: Partial<ThemeConfig>) => void;
   onUpdateAi: (partial: Partial<AiGlobalSettings>) => void;
   onUpdateWindow: (partial: Partial<WindowSettingsConfig>) => void;
@@ -49,6 +58,10 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
   open,
   onClose,
   config,
+  updater,
+  onCheckForUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
   onUpdateTheme,
   onUpdateAi,
   onUpdateWindow,
@@ -201,7 +214,7 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
             onClick={() => setTab('backup')}
           >
             <Download size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
-            Backup & Sync
+            Updates &amp; Backup
           </button>
         </div>
 
@@ -769,6 +782,8 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                 { key: 'telegramBotToken', label: 'Telegram Bot Token from @BotFather (optional — public channels work without a token)', placeholder: '123456789:ABCdef...' },
                 { key: 'googleSearchApiKey', label: 'Google Custom Search API Key (optional — built-in web search works without a key)', placeholder: 'AIza...' },
                 { key: 'googleSearchCx', label: 'Google Custom Search Engine ID / CX (optional)', placeholder: '0123456789abcdef...' },
+                { key: 'audiobookshelfToken', label: 'Audiobookshelf API Token', placeholder: 'Your Audiobookshelf Bearer token' },
+                { key: 'n8nApiKey', label: 'n8n Public API Key (X-N8N-API-KEY)', placeholder: 'Your n8n API key' },
               ] as const
             ).map((entry) => (
               <div key={entry.key} className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
@@ -802,38 +817,150 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
         ) : null}
 
         {tab === 'backup' ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Export your dashboard pages, widget layout, theme settings, and calendar feed URLs to a
-              JSON file so you can back it up or copy your exact setup between Windows and Linux.
-              API keys and passwords are never included in exports.
-            </p>
-            {backupNotice ? (
-              <div className="status-inline ok">
-                <CheckCircle2 size={14} />
-                <span>{backupNotice}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* Software Updates Card */}
+            <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="field-row">
+                <div>
+                  <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>
+                    Software Updates — Lifeboard v{updater.currentVersion}
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                    {updater.canAutoInstall
+                      ? 'Automatic in-app download & install enabled (GitHub Releases).'
+                      : 'Checks GitHub Releases and opens the latest installer for your platform.'}
+                  </div>
+                </div>
+                <span className="pill">
+                  {updater.phase === 'checking'
+                    ? 'Checking...'
+                    : updater.phase === 'available'
+                      ? `v${updater.availableVersion} available`
+                      : updater.phase === 'downloading'
+                        ? `Downloading ${updater.downloadPercent ?? 0}%`
+                        : updater.phase === 'downloaded'
+                          ? `v${updater.availableVersion} ready`
+                          : updater.phase === 'not-available'
+                            ? 'Up to date'
+                            : updater.phase === 'error'
+                              ? 'Check failed'
+                              : `v${updater.currentVersion}`}
+                </span>
               </div>
-            ) : null}
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-primary" onClick={handleExport}>
-                <Download size={15} />
-                Export Layout & Settings
-              </button>
-              <button type="button" className="btn" onClick={handleImport}>
-                <Upload size={15} />
-                Import Layout JSON
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => {
-                  onResetDefaults();
-                  setBackupNotice('Dashboard reset to default layout & theme.');
-                }}
-              >
-                <RotateCcw size={15} />
-                Reset to Defaults
-              </button>
+
+              {updater.phase === 'error' && updater.error ? (
+                <div className="status-inline error">
+                  <AlertCircle size={14} />
+                  <span>{updater.error}</span>
+                </div>
+              ) : null}
+
+              {updater.phase === 'not-available' ? (
+                <div className="status-inline ok">
+                  <CheckCircle2 size={14} />
+                  <span>
+                    You are running the latest version of Lifeboard (v{updater.currentVersion}).
+                  </span>
+                </div>
+              ) : null}
+
+              {updater.releaseNotes && (updater.phase === 'available' || updater.phase === 'downloaded') ? (
+                <div
+                  style={{
+                    fontSize: '0.78rem',
+                    color: 'var(--text-secondary)',
+                    whiteSpace: 'pre-wrap',
+                    maxHeight: 120,
+                    overflowY: 'auto',
+                    padding: '8px 10px',
+                    borderRadius: 9,
+                    background: 'rgba(var(--surface-2-rgb), 0.45)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  {updater.releaseNotes}
+                </div>
+              ) : null}
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={updater.phase === 'checking' || updater.phase === 'downloading'}
+                  onClick={onCheckForUpdates}
+                >
+                  <RefreshCw size={14} />
+                  {updater.phase === 'checking' ? 'Checking...' : 'Check for Updates'}
+                </button>
+
+                {updater.phase === 'available' ? (
+                  <button type="button" className="btn btn-primary" onClick={onDownloadUpdate}>
+                    <ArrowDownCircle size={14} />
+                    {updater.canAutoInstall
+                      ? `Download v${updater.availableVersion}`
+                      : `Open v${updater.availableVersion} Release`}
+                  </button>
+                ) : null}
+
+                {updater.phase === 'downloaded' ? (
+                  <button type="button" className="btn btn-primary" onClick={onInstallUpdate}>
+                    <RotateCw size={14} />
+                    Restart &amp; Install v{updater.availableVersion}
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void bridge.openExternal(updater.releaseUrl)}
+                >
+                  <ExternalLink size={13} />
+                  GitHub Releases
+                </button>
+              </div>
+
+              {updater.lastCheckedAt ? (
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  Last checked: {new Date(updater.lastCheckedAt).toLocaleString()}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Backup & Sync Card */}
+            <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontWeight: 650, fontSize: '0.9rem' }}>Layout Backup &amp; Cross-OS Sync</div>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                Export your dashboard pages, widget layout, theme settings, and calendar feed URLs to a
+                JSON file so you can back it up or copy your exact setup between Windows and Linux.
+                API keys and passwords are never included in exports.
+              </p>
+              {backupNotice ? (
+                <div className="status-inline ok">
+                  <CheckCircle2 size={14} />
+                  <span>{backupNotice}</span>
+                </div>
+              ) : null}
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-primary" onClick={handleExport}>
+                  <Download size={15} />
+                  Export Layout &amp; Settings
+                </button>
+                <button type="button" className="btn" onClick={handleImport}>
+                  <Upload size={15} />
+                  Import Layout JSON
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => {
+                    onResetDefaults();
+                    setBackupNotice('Dashboard reset to default layout & theme.');
+                  }}
+                >
+                  <RotateCcw size={15} />
+                  Reset to Defaults
+                </button>
+              </div>
             </div>
           </div>
         ) : null}
