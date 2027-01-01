@@ -1096,6 +1096,48 @@ dialog.lb-dialog::backdrop {
   min-height: 320px;
 }
 
+/* Bottom-Edge Horizontal Hover-Rail Dock */
+.dock-capsule.edge-bottom {
+  flex-direction: column;
+}
+
+.dock-rail.horizontal {
+  width: 100%;
+  height: auto;
+  flex-direction: row;
+  padding: 5px 10px;
+  gap: 10px;
+}
+
+.dock-rail.horizontal .dock-rail-top,
+.dock-rail.horizontal .dock-rail-bottom {
+  flex-direction: row;
+  gap: 6px;
+}
+
+.dock-rail.horizontal .dock-rail-icons {
+  flex-direction: row;
+  justify-content: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0 4px;
+}
+
+.dock-capsule.edge-bottom .dock-drawer {
+  min-height: 0;
+  padding: 6px 6px 2px;
+}
+
+.dock-capsule.edge-bottom .dock-drawer-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  align-content: start;
+}
+
+.dock-capsule.edge-bottom .dock-widget-card.dock-widget-focused {
+  grid-column: 1 / -1;
+}
+
 /* Responsive fallback for narrow windows */
 @media (max-width: 960px) {
   .bento-grid {

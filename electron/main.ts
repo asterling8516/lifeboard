@@ -10,7 +10,13 @@ import {
 } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { sendAiChat, listOllamaModels, type AiChatRequest } from './services/ai';
+import {
+  sendAiChat,
+  listOllamaModels,
+  listProviderModels,
+  type AiChatRequest,
+  type AiProvider,
+} from './services/ai';
 import { fetchAudiobookshelf } from './services/audiobookshelf';
 import { fetchAllCalendars, type CalendarSourceConfig } from './services/calendar';
 import {
@@ -18,7 +24,11 @@ import {
   postDiscordWebhook,
   sendDiscordChannelMessage,
 } from './services/discord';
-import { fetchGitHubTracker, fetchUserRepos } from './services/github';
+import {
+  fetchAuthenticatedUserRepos,
+  fetchGitHubTracker,
+  fetchUserRepos,
+} from './services/github';
 import { fetchN8nDashboard, toggleN8nWorkflow } from './services/n8n';
 import {
   appendObsidianDailyNote,
@@ -28,6 +38,7 @@ import {
 } from './services/obsidian';
 import { fetchRssFeeds, type RssFeedSourceConfig } from './services/rss';
 import { performWebSearch } from './services/search';
+import { pollRemoteServers, type RemoteServerConfig } from './services/servers';
 import { getSecretsStatus, readConfig, setSecret, writeConfig } from './services/storage';
 import {
   pullSync,
@@ -51,7 +62,11 @@ import {
   stopUpdater,
 } from './services/updater';
 import { fetchWeather, searchLocations } from './services/weather';
-import { lookupWhoisDomains, type WhoisProvider } from './services/whois';
+import {
+  lookupWhoisDomains,
+  type WhoisProvider,
+  type WhoisRefreshSchedule,
+} from './services/whois';
 
 // Improve transparent window support on Linux compositors
 if (process.platform === 'linux') {
@@ -60,14 +75,28 @@ if (process.platform === 'linux') {
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
+type DockEdge = 'left' | 'right' | 'bottom';
+
 interface WindowSettings {
   mode: 'full' | 'dock';
   alwaysOnTop: boolean;
-  dockEdge: 'left' | 'right';
+  dockEdge: DockEdge;
   dockExpandedWidth: number;
+  dockExpandedHeight: number;
   dockRailWidth: number;
   dockAutoCollapse: boolean;
   dockPinned: boolean;
+  displayId: number | null;
+}
+
+interface DisplayInfo {
+  id: number;
+  label: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  isPrimary: boolean;
 }
 
 interface DockRuntimeState {
@@ -75,7 +104,8 @@ interface DockRuntimeState {
   expanded: boolean;
   pinned: boolean;
   alwaysOnTop: boolean;
-  dockEdge: 'left' | 'right';
+  dockEdge: DockEdge;
+  displayId: number | null;
   isMaximized: boolean;
 }
 
@@ -86,9 +116,11 @@ let winSettings: WindowSettings = {
   alwaysOnTop: false,
   dockEdge: 'right',
   dockExpandedWidth: 520,
+  dockExpandedHeight: 500,
   dockRailWidth: 62,
   dockAutoCollapse: true,
   dockPinned: false,
+  displayId: null,
 };
 
 let dockExpanded = true;
@@ -107,8 +139,27 @@ function getRuntimeState(): DockRuntimeState {
     pinned: winSettings.dockPinned,
     alwaysOnTop: winSettings.alwaysOnTop,
     dockEdge: winSettings.dockEdge,
+    displayId: winSettings.displayId,
     isMaximized: isCustomMaximized,
   };
+}
+
+function listAvailableDisplays(): DisplayInfo[] {
+  const primaryId = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, idx) => {
+    const isPrimary = d.id === primaryId;
+    const rawLabel = (d as unknown as { label?: string }).label;
+    const name = rawLabel ? rawLabel : `Display ${idx + 1}`;
+    return {
+      id: d.id,
+      label: `${name}${isPrimary ? ' (Primary)' : ''} — ${d.bounds.width}×${d.bounds.height}`,
+      width: d.bounds.width,
+      height: d.bounds.height,
+      x: d.bounds.x,
+      y: d.bounds.y,
+      isPrimary,
+    };
+  });
 }
 
 function broadcastWindowState(): void {
@@ -117,7 +168,12 @@ function broadcastWindowState(): void {
   }
 }
 
-function getActiveDisplayWorkArea(): Rectangle {
+function getTargetDisplayWorkArea(): Rectangle {
+  const all = screen.getAllDisplays();
+  if (winSettings.displayId !== null && winSettings.displayId !== undefined) {
+    const exact = all.find((d) => d.id === winSettings.displayId);
+    if (exact) return exact.workArea;
+  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     const b = mainWindow.getBounds();
     const display = screen.getDisplayMatching(b);
@@ -126,8 +182,33 @@ function getActiveDisplayWorkArea(): Rectangle {
   return screen.getPrimaryDisplay().workArea;
 }
 
+function computeFullBoundsOnDisplay(wa: Rectangle): Rectangle {
+  const width = Math.min(1440, wa.width - 80);
+  const height = Math.min(900, wa.height - 80);
+  return {
+    x: wa.x + Math.round((wa.width - width) / 2),
+    y: wa.y + Math.round((wa.height - height) / 2),
+    width,
+    height,
+  };
+}
+
 function computeDockBounds(expanded: boolean): Rectangle {
-  const wa = getActiveDisplayWorkArea();
+  const wa = getTargetDisplayWorkArea();
+
+  if (winSettings.dockEdge === 'bottom') {
+    const marginBottom = 6;
+    const railH = Math.max(54, Math.min(80, winSettings.dockRailWidth || 62));
+    const expH = Math.max(320, Math.min(wa.height - 40, winSettings.dockExpandedHeight || 500));
+    const collapsedW = Math.min(wa.width - 120, 740);
+    const expandedW = Math.min(wa.width - 60, Math.max(winSettings.dockExpandedWidth || 520, 920));
+    const width = expanded ? expandedW : collapsedW;
+    const height = expanded ? expH : railH;
+    const x = wa.x + Math.round((wa.width - width) / 2);
+    const y = wa.y + wa.height - height - marginBottom;
+    return { x, y, width, height };
+  }
+
   const marginY = 18;
   const marginX = 6;
   const height = Math.max(460, Math.min(wa.height - marginY * 2, 920));
@@ -164,7 +245,7 @@ function setDockExpansion(nextExpanded: boolean): void {
 
   dockExpanded = nextExpanded;
   const target = computeDockBounds(dockExpanded);
-  mainWindow.setMinimumSize(48, 360);
+  mainWindow.setMinimumSize(48, 48);
   mainWindow.setBounds(target, true);
   broadcastWindowState();
 }
@@ -230,6 +311,7 @@ function startHoverPoller(): void {
 
 function applyWindowSettings(partial: Partial<WindowSettings>): DockRuntimeState {
   const prevMode = winSettings.mode;
+  const prevDisplayId = winSettings.displayId;
   winSettings = { ...winSettings, ...partial };
 
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -248,7 +330,7 @@ function applyWindowSettings(partial: Partial<WindowSettings>): DockRuntimeState
     dockExpanded = winSettings.dockPinned || !winSettings.dockAutoCollapse;
     mainWindow.setResizable(false);
     mainWindow.setSkipTaskbar(false);
-    mainWindow.setMinimumSize(48, 360);
+    mainWindow.setMinimumSize(48, 48);
     mainWindow.setBounds(computeDockBounds(dockExpanded), false);
     applyAlwaysOnTop(winSettings.alwaysOnTop);
     startHoverPoller();
@@ -257,26 +339,35 @@ function applyWindowSettings(partial: Partial<WindowSettings>): DockRuntimeState
     dockExpanded = true;
     mainWindow.setResizable(true);
     mainWindow.setMinimumSize(860, 560);
-    const wa = getActiveDisplayWorkArea();
-    const restore = savedNormalBounds ?? {
-      x: wa.x + Math.round((wa.width - Math.min(1440, wa.width - 80)) / 2),
-      y: wa.y + Math.round((wa.height - Math.min(900, wa.height - 80)) / 2),
-      width: Math.min(1440, wa.width - 80),
-      height: Math.min(900, wa.height - 80),
-    };
+    const wa = getTargetDisplayWorkArea();
+    const restore =
+      savedNormalBounds && winSettings.displayId === prevDisplayId
+        ? savedNormalBounds
+        : computeFullBoundsOnDisplay(wa);
     mainWindow.setBounds(restore, false);
     applyAlwaysOnTop(winSettings.alwaysOnTop);
   } else if (winSettings.mode === 'dock') {
-    // Already in dock mode — update edge / width / pinned / alwaysOnTop cleanly
+    // Already in dock mode — update edge / monitor / width / height / pinned / alwaysOnTop cleanly
     if (winSettings.dockPinned || !winSettings.dockAutoCollapse) {
       dockExpanded = true;
     }
     applyAlwaysOnTop(winSettings.alwaysOnTop);
+    mainWindow.setMinimumSize(48, 48);
     mainWindow.setBounds(computeDockBounds(dockExpanded), false);
     startHoverPoller();
   } else {
-    // Full mode settings update (e.g. alwaysOnTop toggle)
+    // Full mode settings update (alwaysOnTop or target monitor change)
     applyAlwaysOnTop(winSettings.alwaysOnTop);
+    if (partial.displayId !== undefined && partial.displayId !== prevDisplayId) {
+      const wa = getTargetDisplayWorkArea();
+      if (isCustomMaximized) {
+        mainWindow.setBounds(wa, false);
+      } else {
+        const nextBounds = computeFullBoundsOnDisplay(wa);
+        savedNormalBounds = nextBounds;
+        mainWindow.setBounds(nextBounds, false);
+      }
+    }
   }
 
   broadcastWindowState();
@@ -293,18 +384,13 @@ function hydrateInitialWindowSettings(): void {
 function createWindow(): void {
   hydrateInitialWindowSettings();
 
-  const wa = screen.getPrimaryDisplay().workArea;
+  const wa = getTargetDisplayWorkArea();
   const startInDock = winSettings.mode === 'dock';
   dockExpanded = startInDock ? winSettings.dockPinned || !winSettings.dockAutoCollapse : true;
 
   const initialBounds: Rectangle = startInDock
     ? computeDockBounds(dockExpanded)
-    : {
-        x: wa.x + Math.round((wa.width - Math.min(1440, wa.width - 80)) / 2),
-        y: wa.y + Math.round((wa.height - Math.min(900, wa.height - 80)) / 2),
-        width: Math.min(1440, wa.width - 80),
-        height: Math.min(900, wa.height - 80),
-      };
+    : computeFullBoundsOnDisplay(wa);
 
   mainWindow = new BrowserWindow({
     x: initialBounds.x,
@@ -312,7 +398,7 @@ function createWindow(): void {
     width: initialBounds.width,
     height: initialBounds.height,
     minWidth: startInDock ? 48 : 860,
-    minHeight: startInDock ? 360 : 560,
+    minHeight: startInDock ? 48 : 560,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -366,6 +452,7 @@ function createWindow(): void {
 function registerIpcHandlers(): void {
   // Window & Edge Dock IPC
   ipcMain.handle('window:getState', () => getRuntimeState());
+  ipcMain.handle('window:listDisplays', () => listAvailableDisplays());
   ipcMain.handle('window:applySettings', (_ev, partial: Partial<WindowSettings>) =>
     applyWindowSettings(partial)
   );
@@ -392,7 +479,7 @@ function registerIpcHandlers(): void {
       } else {
         savedNormalBounds = mainWindow.getBounds();
         isCustomMaximized = true;
-        mainWindow.setBounds(getActiveDisplayWorkArea(), false);
+        mainWindow.setBounds(getTargetDisplayWorkArea(), false);
       }
       broadcastWindowState();
       return getRuntimeState();
@@ -485,6 +572,7 @@ function registerIpcHandlers(): void {
 
   // GitHub
   ipcMain.handle('github:userRepos', (_ev, username: string) => fetchUserRepos(username));
+  ipcMain.handle('github:myRepos', () => fetchAuthenticatedUserRepos());
   ipcMain.handle(
     'github:tracker',
     (
@@ -509,6 +597,10 @@ function registerIpcHandlers(): void {
   // AI
   ipcMain.handle('ai:chat', (_ev, payload: AiChatRequest) => sendAiChat(payload));
   ipcMain.handle('ai:ollamaModels', (_ev, baseUrl?: string) => listOllamaModels(baseUrl));
+  ipcMain.handle(
+    'ai:listModels',
+    (_ev, params: { provider: AiProvider; baseUrl?: string }) => listProviderModels(params)
+  );
 
   // WhoisJSON
   ipcMain.handle(
@@ -518,8 +610,11 @@ function registerIpcHandlers(): void {
       params: {
         domains: string[];
         provider?: WhoisProvider;
+        refreshSchedule?: WhoisRefreshSchedule;
         cacheHours?: number;
+        maxCallsPerMinute?: number;
         forceRefresh?: boolean;
+        onlyDomain?: string;
       }
     ) => lookupWhoisDomains(params)
   );
@@ -582,8 +677,11 @@ function registerIpcHandlers(): void {
     ) => postDiscordWebhook(params)
   );
 
-  // System / PC Monitor & Uptime Monitor
+  // System / PC Monitor, Remote Servers & Uptime Monitor
   ipcMain.handle('sysmon:metrics', () => getSystemMetrics());
+  ipcMain.handle('servers:poll', (_ev, hosts: RemoteServerConfig[]) =>
+    pollRemoteServers(hosts)
+  );
   ipcMain.handle('uptime:check', (_ev, targets: UptimeTargetConfig[]) =>
     checkUptimeTargets(targets)
   );
@@ -714,6 +812,16 @@ app.whenReady().then(() => {
     }
   });
   initUpdater();
+
+  // Keep dock cleanly positioned if monitors are plugged/unplugged or resized
+  const realignDock = () => {
+    if (mainWindow && !mainWindow.isDestroyed() && winSettings.mode === 'dock') {
+      mainWindow.setBounds(computeDockBounds(dockExpanded), false);
+    }
+  };
+  screen.on('display-added', realignDock);
+  screen.on('display-removed', realignDock);
+  screen.on('display-metrics-changed', realignDock);
 
   // Global shortcut Ctrl+Shift+L to summon/toggle Lifeboard from anywhere
   try {

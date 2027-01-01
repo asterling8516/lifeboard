@@ -25,7 +25,7 @@ export interface AppStateSummaryForAi {
   accentColor: string;
   windowMode: 'full' | 'dock';
   alwaysOnTop: boolean;
-  dockEdge: 'left' | 'right';
+  dockEdge: 'left' | 'right' | 'bottom';
 }
 
 export interface LifeboardAiAction {
@@ -86,7 +86,7 @@ function buildSystemPrompt(req: AiChatRequest): string {
       `Active widgets on this page: ${s.activeWidgets.map((w) => `${w.title} [id=${w.id}, type=${w.type}]`).join('; ') || 'None'}`,
       `Appearance: preset=${s.themePresetId}, mode=${s.colorMode}, accent=${s.accentColor}`,
       `Window: mode=${s.windowMode}, alwaysOnTop=${s.alwaysOnTop}, dockEdge=${s.dockEdge}`,
-      'Available widget types: clock, weather, calendar, github, tasks, search, obsidian, whois, twitter, telegram, rss, audiobookshelf, n8n, socials, music, dice, focus, sysmon, uptime, notes, ai-chat',
+      'Available widget types: clock, weather, calendar, github, tasks, search, obsidian, whois, twitter, telegram, rss, audiobookshelf, n8n, socials, music, dice, focus, sysmon, servers, uptime, notes, ai-chat',
       'Available theme presets: midnight-obsidian, aurora-borealis, cyber-dusk, solar-warmth, nordic-slate, daylight-frost',
       '=== END APP STATE ==='
     );
@@ -120,12 +120,12 @@ function buildSystemPrompt(req: AiChatRequest): string {
         '- {"action":"complete_task","taskId":"optional","matchText":"substring of task title","done":true|false,"widgetId":"optional"}',
         '- {"action":"remove_task","taskId":"optional","matchText":"substring of task title","widgetId":"optional"}',
         '- {"action":"clear_completed_tasks","widgetId":"optional"}',
-        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|rss|audiobookshelf|n8n|socials|music|dice|focus|sysmon|uptime|notes|ai-chat","title":"optional"}',
+        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|rss|audiobookshelf|n8n|socials|music|dice|focus|sysmon|servers|uptime|notes|ai-chat","title":"optional"}',
         '- {"action":"remove_widget","widgetId":"optional","titleMatch":"optional"}',
         '- {"action":"add_page","name":"Page Name"}',
         '- {"action":"switch_page","name":"Page Name"}',
         '- {"action":"set_theme","presetId":"optional","colorMode":"dark|light|system","accentColor":"#hex","backgroundStyle":"mesh|aurora|dots|solid"}',
-        '- {"action":"set_window_mode","mode":"full|dock","alwaysOnTop":true|false,"dockEdge":"left|right","dockPinned":true|false}',
+        '- {"action":"set_window_mode","mode":"full|dock","alwaysOnTop":true|false,"dockEdge":"left|right|bottom","dockPinned":true|false}',
         '- {"action":"create_obsidian_note","title":"...","content":"...","tags":["optional"]}',
         '- {"action":"append_obsidian_daily","text":"..."}',
         '- {"action":"open_url","url":"https://..."}'
@@ -182,6 +182,12 @@ function parseActionBlocks(rawText: string): {
   return { cleanText, actions };
 }
 
+export interface AiModelOption {
+  id: string;
+  displayName: string;
+  description?: string;
+}
+
 export async function listOllamaModels(baseUrl?: string): Promise<string[]> {
   const root = (baseUrl?.trim() || 'http://localhost:11434').replace(/\/+$/, '');
   const res = await fetch(`${root}/api/tags`);
@@ -190,6 +196,108 @@ export async function listOllamaModels(baseUrl?: string): Promise<string[]> {
   }
   const json = (await res.json()) as { models?: Array<{ name: string }> };
   return (json.models ?? []).map((m) => m.name);
+}
+
+export async function listProviderModels(params: {
+  provider: AiProvider;
+  baseUrl?: string;
+}): Promise<AiModelOption[]> {
+  if (params.provider === 'gemini') {
+    const apiKey = getSecret('geminiApiKey');
+    if (!apiKey) {
+      throw new Error('Save your Gemini API key first to load available models.');
+    }
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=100`
+    );
+    const json = (await res.json()) as {
+      error?: { message?: string };
+      models?: Array<{
+        name: string;
+        displayName?: string;
+        description?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+    if (!res.ok) {
+      throw new Error(json.error?.message || `Gemini models API returned HTTP ${res.status}`);
+    }
+
+    const models = (json.models ?? [])
+      .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+      .map((m) => {
+        const id = m.name.replace(/^models\//, '');
+        return {
+          id,
+          displayName: m.displayName || id,
+          description: m.description,
+        };
+      })
+      .filter((m) => !/embedding|aqa|imagen|veo/i.test(m.id));
+
+    // Put flagship Gemini 3 / 2.5 / 2.0 models near the top
+    const rank = (id: string) => {
+      if (id.includes('gemini-3')) return 0;
+      if (id.includes('gemini-2.5')) return 1;
+      if (id.includes('gemini-2.0')) return 2;
+      if (id.includes('gemini-1.5')) return 3;
+      if (id.startsWith('gemini')) return 4;
+      return 5;
+    };
+    models.sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id));
+    return models;
+  }
+
+  if (params.provider === 'openai') {
+    const apiKey = getSecret('openaiApiKey');
+    const root = (params.baseUrl?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const isLocal = root.includes('localhost') || root.includes('127.0.0.1');
+    if (!apiKey && !isLocal) {
+      throw new Error('Save your OpenAI API key first to load available models.');
+    }
+    const headers: Record<string, string> = {};
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const res = await fetch(`${root}/models`, { headers });
+    const json = (await res.json()) as {
+      error?: { message?: string };
+      data?: Array<{ id: string }>;
+    };
+    if (!res.ok) {
+      throw new Error(json.error?.message || `Models API returned HTTP ${res.status}`);
+    }
+    return (json.data ?? [])
+      .map((m) => ({ id: m.id, displayName: m.id }))
+      .filter((m) => !/embedding|whisper|tts|dall-e|moderation/i.test(m.id))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  if (params.provider === 'anthropic') {
+    const apiKey = getSecret('anthropicApiKey');
+    if (!apiKey) {
+      throw new Error('Save your Anthropic API key first to load available models.');
+    }
+    const res = await fetch('https://api.anthropic.com/v1/models', {
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+    });
+    const json = (await res.json()) as {
+      error?: { message?: string };
+      data?: Array<{ id: string; display_name?: string }>;
+    };
+    if (!res.ok) {
+      throw new Error(json.error?.message || `Anthropic models API returned HTTP ${res.status}`);
+    }
+    return (json.data ?? []).map((m) => ({
+      id: m.id,
+      displayName: m.display_name || m.id,
+    }));
+  }
+
+  // Ollama
+  const names = await listOllamaModels(params.baseUrl);
+  return names.map((n) => ({ id: n, displayName: n }));
 }
 
 async function callProviderRaw(

@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Globe,
+  RefreshCw,
   Send,
   Settings,
   Sparkles,
@@ -19,6 +20,7 @@ import { useDashboardContextBus } from '../state/contextBus';
 import type {
   AiChatMessage,
   AiChatWidgetConfig,
+  AiModelOption,
   AiProvider,
 } from '../types/dashboard';
 import type { WidgetComponentProps, WidgetSettingsProps } from './registry';
@@ -451,6 +453,32 @@ export const AiChatWidgetSettings: React.FC<WidgetSettingsProps<AiChatWidgetConf
   globalAi,
   onOpenGlobalSettings,
 }) => {
+  const effectiveProvider = (config.providerOverride || globalAi.provider) as AiProvider;
+  const [models, setModels] = useState<AiModelOption[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+
+  const loadModels = async () => {
+    setLoadingModels(true);
+    try {
+      const baseUrl =
+        effectiveProvider === 'openai'
+          ? globalAi.openaiBaseUrl
+          : effectiveProvider === 'ollama'
+            ? globalAi.ollamaBaseUrl
+            : undefined;
+      const list = await bridge.listAiModels({ provider: effectiveProvider, baseUrl });
+      setModels(list);
+    } catch {
+      setModels([]);
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadModels();
+  }, [effectiveProvider]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="item-card field-row">
@@ -474,7 +502,10 @@ export const AiChatWidgetSettings: React.FC<WidgetSettingsProps<AiChatWidgetConf
             className="select"
             value={config.providerOverride || ''}
             onChange={(e) =>
-              onUpdateConfig({ providerOverride: e.target.value as AiProvider | '' })
+              onUpdateConfig({
+                providerOverride: e.target.value as AiProvider | '',
+                modelOverride: '',
+              })
             }
           >
             <option value="">Use Global Default ({globalAi.provider})</option>
@@ -485,15 +516,41 @@ export const AiChatWidgetSettings: React.FC<WidgetSettingsProps<AiChatWidgetConf
           </select>
         </label>
 
-        <label className="field-label">
-          Model Override (optional)
-          <input
-            className="input"
-            placeholder="Leave empty to use global model"
-            value={config.modelOverride ?? ''}
-            onChange={(e) => onUpdateConfig({ modelOverride: e.target.value })}
-          />
-        </label>
+        <div className="field-label">
+          <div className="field-row">
+            <span>Model Override (optional)</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              style={{ padding: '1px 6px', fontSize: '0.72rem' }}
+              onClick={() => void loadModels()}
+              disabled={loadingModels}
+            >
+              <RefreshCw size={11} /> {loadingModels ? '...' : 'Refresh'}
+            </button>
+          </div>
+          {models.length > 0 ? (
+            <select
+              className="select"
+              value={config.modelOverride ?? ''}
+              onChange={(e) => onUpdateConfig({ modelOverride: e.target.value })}
+            >
+              <option value="">Use Global Model ({globalAi.models[effectiveProvider]})</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              className="input"
+              placeholder="Leave empty to use global model"
+              value={config.modelOverride ?? ''}
+              onChange={(e) => onUpdateConfig({ modelOverride: e.target.value })}
+            />
+          )}
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>

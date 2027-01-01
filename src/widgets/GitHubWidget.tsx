@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  CheckCircle2,
   CircleDot,
   ExternalLink,
   GitBranch,
@@ -11,14 +12,18 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  Search,
   Star,
   Tag,
   Trash2,
-  UserSearch,
 } from 'lucide-react';
 import { bridge } from '../services/bridge';
 import { useDashboardContextBus } from '../state/contextBus';
-import type { GitHubTrackerResponse, GitHubWidgetConfig } from '../types/dashboard';
+import type {
+  GitHubAccountRepoItem,
+  GitHubTrackerResponse,
+  GitHubWidgetConfig,
+} from '../types/dashboard';
 import type { WidgetComponentProps, WidgetSettingsProps } from './registry';
 
 function timeAgo(iso: string): string {
@@ -328,58 +333,301 @@ export const GitHubWidget: React.FC<WidgetComponentProps<GitHubWidgetConfig>> = 
 export const GitHubWidgetSettings: React.FC<WidgetSettingsProps<GitHubWidgetConfig>> = ({
   config,
   onUpdateConfig,
-  onOpenGlobalSettings,
 }) => {
   const [repoInput, setRepoInput] = useState('');
-  const [fetchingUser, setFetchingUser] = useState(false);
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [hasToken, setHasToken] = useState(false);
+  const [accountLogin, setAccountLogin] = useState<string | undefined>();
+  const [myRepos, setMyRepos] = useState<GitHubAccountRepoItem[]>([]);
+  const [loadingMyRepos, setLoadingMyRepos] = useState(false);
+  const [repoSearch, setRepoSearch] = useState('');
+  const [visFilter, setVisFilter] = useState<'all' | 'private' | 'public'>('all');
   const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
 
-  const addRepo = (e: React.FormEvent) => {
+  const loadAccountRepos = useCallback(async () => {
+    setLoadingMyRepos(true);
+    setError('');
+    try {
+      const res = await bridge.fetchGitHubMyRepos();
+      setHasToken(res.authenticated);
+      setAccountLogin(res.login);
+      setMyRepos(res.repos);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load your GitHub repositories');
+    } finally {
+      setLoadingMyRepos(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    bridge
+      .getSecretsStatus()
+      .then((s) => {
+        const present = Boolean(s.githubToken);
+        setHasToken(present);
+        if (present) void loadAccountRepos();
+      })
+      .catch(() => {});
+  }, [loadAccountRepos]);
+
+  const saveToken = async () => {
+    setError('');
+    const res = await bridge.setSecret('githubToken', tokenDraft);
+    const present = Boolean(tokenDraft.trim());
+    setHasToken(present);
+    setTokenDraft('');
+    if (present) {
+      setNotice(`GitHub token saved${res.encrypted ? ' (OS-encrypted)' : ''} — loading your repositories...`);
+      await loadAccountRepos();
+    } else {
+      setMyRepos([]);
+      setAccountLogin(undefined);
+      setNotice('GitHub token cleared.');
+    }
+  };
+
+  const toggleTrackedRepo = (fullName: string) => {
+    if (config.repos.includes(fullName)) {
+      onUpdateConfig({ repos: config.repos.filter((r) => r !== fullName) });
+    } else {
+      if (config.repos.length >= 8) {
+        setNotice('You can track up to 8 repositories per GitHub widget (you can add a second widget for more!).');
+        return;
+      }
+      onUpdateConfig({ repos: [...config.repos, fullName] });
+      setNotice('');
+    }
+  };
+
+  const addRepoByUrl = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = repoInput
       .trim()
-      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/^https?:\/\/(?:www\.)?github\.com\//i, '')
       .replace(/\.git$/i, '')
       .replace(/\/+$/, '');
-    if (!/^[^/\s]+\/[^/\s]+$/.test(cleaned)) {
-      setNotice('Enter a repo in "owner/repo" format (or paste a GitHub repo URL).');
+    const parts = cleaned.split('/').filter(Boolean);
+    const normalized = parts.length >= 2 ? `${parts[0]}/${parts[1]}` : '';
+    if (!normalized) {
+      setError('Enter a repository URL (https://github.com/owner/repo) or owner/repo.');
       return;
     }
-    if (!config.repos.includes(cleaned)) {
-      onUpdateConfig({ repos: [...config.repos, cleaned] });
+    setError('');
+    if (!config.repos.includes(normalized)) {
+      onUpdateConfig({ repos: [...config.repos, normalized] });
     }
     setRepoInput('');
-    setNotice('');
+    setNotice(`Added ${normalized}`);
   };
 
-  const loadFromUsername = async () => {
-    if (!config.username.trim()) return;
-    setFetchingUser(true);
-    setNotice('');
-    try {
-      const found = await bridge.fetchGitHubUserRepos(config.username.trim());
-      if (found.length === 0) {
-        setNotice('No public repositories found for that username.');
-      } else {
-        const merged = Array.from(new Set([...config.repos, ...found.slice(0, 6)]));
-        onUpdateConfig({ repos: merged });
-        setNotice(`Added ${found.slice(0, 6).length} recently updated repos from @${config.username.trim()}.`);
-      }
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Failed to fetch user repos.');
-    } finally {
-      setFetchingUser(false);
-    }
-  };
+  const filteredMyRepos = myRepos.filter((r) => {
+    if (visFilter === 'private' && !r.isPrivate) return false;
+    if (visFilter === 'public' && r.isPrivate) return false;
+    const q = repoSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.fullName.toLowerCase().includes(q) ||
+      (r.description ?? '').toLowerCase().includes(q) ||
+      (r.language ?? '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {notice ? (
+        <div className="status-inline ok">
+          <CheckCircle2 size={14} />
+          <span>{notice}</span>
+        </div>
+      ) : null}
+      {error ? (
+        <div className="status-inline error">
+          <AlertCircle size={14} />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      {/* GitHub Token + Interactive Account Repo Selector (Private & Public) */}
       <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>Tracked Repositories (up to 8)</div>
-        <form onSubmit={addRepo} style={{ display: 'flex', gap: 8 }}>
+        <div className="field-row">
+          <div style={{ fontWeight: 600, fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <KeyRound size={14} style={{ color: 'var(--accent)' }} />
+            <span>
+              GitHub Account &amp; Private Repos
+              {accountLogin ? ` (@${accountLogin})` : ''}
+            </span>
+          </div>
+          <span className="pill">{hasToken ? 'Token Saved' : 'No token'}</span>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            type="password"
+            className="input"
+            placeholder={
+              hasToken
+                ? 'Paste new GitHub PAT to replace or leave blank & click Clear'
+                : 'Paste GitHub Personal Access Token (repo scope) to pick private & public repos...'
+            }
+            value={tokenDraft}
+            onChange={(e) => setTokenDraft(e.target.value)}
+          />
+          <button type="button" className="btn btn-primary" onClick={() => void saveToken()}>
+            {tokenDraft.trim() ? 'Save' : 'Clear'}
+          </button>
+        </div>
+
+        {hasToken ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 2 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ position: 'relative', flex: '1 1 160px' }}>
+                <Search
+                  size={13}
+                  style={{
+                    position: 'absolute',
+                    left: 9,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: 'var(--text-muted)',
+                  }}
+                />
+                <input
+                  className="input"
+                  style={{ padding: '5px 8px 5px 28px', fontSize: '0.8rem' }}
+                  placeholder="Filter your repos..."
+                  value={repoSearch}
+                  onChange={(e) => setRepoSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="seg-tabs">
+                <button
+                  type="button"
+                  className={`seg-tab${visFilter === 'all' ? ' active' : ''}`}
+                  onClick={() => setVisFilter('all')}
+                >
+                  All ({myRepos.length})
+                </button>
+                <button
+                  type="button"
+                  className={`seg-tab${visFilter === 'private' ? ' active' : ''}`}
+                  onClick={() => setVisFilter('private')}
+                >
+                  Private ({myRepos.filter((r) => r.isPrivate).length})
+                </button>
+                <button
+                  type="button"
+                  className={`seg-tab${visFilter === 'public' ? ' active' : ''}`}
+                  onClick={() => setVisFilter('public')}
+                >
+                  Public ({myRepos.filter((r) => !r.isPrivate).length})
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="btn btn-icon btn-ghost"
+                onClick={() => void loadAccountRepos()}
+                disabled={loadingMyRepos}
+                title="Reload repositories from GitHub"
+              >
+                <RefreshCw size={13} />
+              </button>
+            </div>
+
+            {loadingMyRepos && myRepos.length === 0 ? (
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Loading your GitHub repositories...
+              </div>
+            ) : filteredMyRepos.length === 0 ? (
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                No matching repositories found.
+              </div>
+            ) : (
+              <div
+                className="item-list"
+                style={{
+                  maxHeight: 200,
+                  overflowY: 'auto',
+                  gap: 5,
+                  paddingRight: 4,
+                }}
+              >
+                {filteredMyRepos.map((repo) => {
+                  const checked = config.repos.includes(repo.fullName);
+                  return (
+                    <label
+                      key={repo.fullName}
+                      className="field-row"
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: 9,
+                        border: `1px solid ${checked ? 'var(--accent)' : 'var(--border-subtle)'}`,
+                        background: checked ? 'var(--accent-soft)' : 'rgba(var(--surface-2-rgb), 0.3)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTrackedRepo(repo.fullName)}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.82rem', fontWeight: 600 }}>
+                            {repo.isPrivate ? (
+                              <Lock size={11} style={{ color: 'var(--warning)', flexShrink: 0 }} />
+                            ) : (
+                              <GitBranch size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                            )}
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {repo.fullName}
+                            </span>
+                            {repo.isPrivate ? (
+                              <span className="pill" style={{ padding: '0 5px', fontSize: '0.66rem' }}>
+                                Private
+                              </span>
+                            ) : null}
+                          </div>
+                          {repo.description ? (
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                color: 'var(--text-muted)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {repo.description}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                      {repo.language ? (
+                        <span className="pill" style={{ fontSize: '0.68rem', flexShrink: 0 }}>
+                          {repo.language}
+                        </span>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Add Any Public Repo by URL / owner/repo */}
+      <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>
+          Add Public Repo by URL or <code>owner/repo</code> ({config.repos.length}/8 tracked)
+        </div>
+        <form onSubmit={addRepoByUrl} style={{ display: 'flex', gap: 8 }}>
           <input
             className="input"
-            placeholder="owner/repo or https://github.com/owner/repo"
+            placeholder="https://github.com/owner/repo or owner/repo"
             value={repoInput}
             onChange={(e) => setRepoInput(e.target.value)}
           />
@@ -388,46 +636,37 @@ export const GitHubWidgetSettings: React.FC<WidgetSettingsProps<GitHubWidgetConf
           </button>
         </form>
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <input
-            className="input"
-            placeholder="Or enter a GitHub username to auto-import recent repos..."
-            value={config.username}
-            onChange={(e) => onUpdateConfig({ username: e.target.value })}
-          />
-          <button
-            type="button"
-            className="btn"
-            onClick={loadFromUsername}
-            disabled={fetchingUser || !config.username.trim()}
-          >
-            <UserSearch size={14} />
-            {fetchingUser ? '...' : 'Import'}
-          </button>
-        </div>
-
-        {notice ? (
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{notice}</div>
-        ) : null}
-
-        <div className="item-list">
-          {config.repos.map((r) => (
-            <div key={r} className="field-row" style={{ padding: '4px 6px' }}>
-              <code style={{ fontSize: '0.84rem' }}>{r}</code>
-              <button
-                type="button"
-                className="btn btn-icon btn-ghost"
-                style={{ color: 'var(--danger)' }}
-                onClick={() =>
-                  onUpdateConfig({ repos: config.repos.filter((item) => item !== r) })
-                }
-                aria-label={`Remove ${r}`}
+        {config.repos.length > 0 ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {config.repos.map((r) => (
+              <span
+                key={r}
+                className="pill"
+                style={{ padding: '3px 8px', gap: 6, color: 'var(--text-primary)' }}
               >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
+                <code>{r}</code>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'var(--danger)',
+                    cursor: 'pointer',
+                    padding: 0,
+                    display: 'inline-flex',
+                  }}
+                  onClick={() =>
+                    onUpdateConfig({ repos: config.repos.filter((item) => item !== r) })
+                  }
+                  aria-label={`Remove ${r}`}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -458,15 +697,6 @@ export const GitHubWidgetSettings: React.FC<WidgetSettingsProps<GitHubWidgetConf
             onChange={(e) => onUpdateConfig({ refreshMinutes: Number(e.target.value) || 10 })}
           />
         </label>
-      </div>
-
-      <div className="item-card field-row">
-        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-          Need private repositories or higher rate limits (5,000 req/hr)? Add a GitHub Personal Access Token in Global Settings.
-        </div>
-        <button type="button" className="btn btn-sm" onClick={onOpenGlobalSettings}>
-          <KeyRound size={13} /> Manage Token
-        </button>
       </div>
     </div>
   );

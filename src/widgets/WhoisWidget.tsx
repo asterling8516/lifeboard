@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  Clock,
   Globe,
   KeyRound,
   Plus,
@@ -18,6 +19,7 @@ import type {
   WhoisDomainRecord,
   WhoisLookupResponse,
   WhoisProvider,
+  WhoisRefreshSchedule,
   WhoisWidgetConfig,
 } from '../types/dashboard';
 import type { WidgetComponentProps, WidgetSettingsProps } from './registry';
@@ -26,6 +28,13 @@ interface EnrichedDomain extends WhoisDomainRecord {
   expiresAt: string;
   daysRemaining: number;
 }
+
+const SCHEDULE_LABELS: Record<WhoisRefreshSchedule, string> = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  manual: 'Manual only',
+};
 
 function daysUntil(isoDate: string): number {
   const diffMs = new Date(isoDate).getTime() - Date.now();
@@ -117,25 +126,32 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
 }) => {
   const [data, setData] = useState<WhoisLookupResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshingDomain, setRefreshingDomain] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { publishSnapshot, removeSnapshot } = useDashboardContextBus();
 
   const alertDays = config.alertDays || 90;
+  const refreshSchedule: WhoisRefreshSchedule = config.refreshSchedule || 'weekly';
+  const maxCallsPerMinute = Math.max(1, Math.min(60, config.maxCallsPerMinute || 20));
 
   const loadDomains = useCallback(
-    async (forceRefresh = false) => {
+    async (opts?: { forceRefresh?: boolean; onlyDomain?: string }) => {
       if (config.domains.length === 0) {
         setData(null);
         return;
       }
       setLoading(true);
+      if (opts?.onlyDomain) setRefreshingDomain(opts.onlyDomain);
       setError(null);
       try {
         const res = await bridge.lookupWhoisDomains({
           domains: config.domains,
           provider: config.provider || 'whoisjson.com',
-          cacheHours: config.cacheHours || 24,
-          forceRefresh,
+          refreshSchedule,
+          cacheHours: config.cacheHours,
+          maxCallsPerMinute,
+          forceRefresh: opts?.forceRefresh ?? false,
+          onlyDomain: opts?.onlyDomain,
         });
         setData(res);
 
@@ -156,7 +172,7 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
           title: widget.title,
           updatedAt: new Date(res.fetchedAt).toLocaleTimeString(),
           summary: [
-            `Monitored domains: ${config.domains.length} (alert window: ${alertDays} days)`,
+            `Monitored domains: ${config.domains.length} (alert window: ${alertDays} days, refresh: ${SCHEDULE_LABELS[refreshSchedule]})`,
             `Expiring within ${alertDays} days: ${expiringSoon.length}`,
             lines.length ? lines.join('\n') : '(No valid WHOIS expiration dates loaded yet)',
           ].join('\n'),
@@ -165,21 +181,46 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
         setError(err instanceof Error ? err.message : 'WhoisJSON lookup failed');
       } finally {
         setLoading(false);
+        setRefreshingDomain(null);
       }
     },
-    [config.domains, config.provider, config.cacheHours, alertDays, publishSnapshot, widget.id, widget.title]
+    [
+      config.domains,
+      config.provider,
+      config.cacheHours,
+      refreshSchedule,
+      maxCallsPerMinute,
+      alertDays,
+      publishSnapshot,
+      widget.id,
+      widget.title,
+    ]
   );
 
+  // Initial load from cache (only fetches uncached or stale domains per schedule)
   useEffect(() => {
-    void loadDomains(false);
+    void loadDomains({ forceRefresh: false });
   }, [loadDomains]);
+
+  // If a large list hit the per-minute limit, automatically resume remaining uncached domains after 62s
+  useEffect(() => {
+    if (!data?.rateLimited || !data.pendingCount || loading) return;
+    const t = window.setTimeout(() => {
+      void loadDomains({ forceRefresh: false });
+    }, 62000);
+    return () => window.clearTimeout(t);
+  }, [data?.rateLimited, data?.pendingCount, loading, loadDomains]);
 
   useEffect(() => () => removeSnapshot(widget.id), [removeSnapshot, widget.id]);
 
-  const { expiringList, nextThree, failedRecords, tierCounts } = useMemo(() => {
+  const { expiringList, nextThree, failedRecords, tierCounts, latestCheckedAt } = useMemo(() => {
     const valid: EnrichedDomain[] = [];
     const failed: WhoisDomainRecord[] = [];
+    let latestMs = 0;
+
     for (const r of data?.records ?? []) {
+      const checkedMs = r.checkedAt ? new Date(r.checkedAt).getTime() : 0;
+      if (checkedMs > latestMs) latestMs = checkedMs;
       if (r.expiresAt) {
         valid.push({ ...r, expiresAt: r.expiresAt, daysRemaining: daysUntil(r.expiresAt) });
       } else {
@@ -200,6 +241,7 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
       nextThree: valid.slice(0, 3),
       failedRecords: failed,
       tierCounts: counts,
+      latestCheckedAt: latestMs > 0 ? new Date(latestMs).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : null,
     };
   }, [data, alertDays]);
 
@@ -208,10 +250,11 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
         <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
           Add your domains and WhoisJSON API key to monitor upcoming expirations within 90 / 60 / 30
-          days (or show the next 3 domains due to expire when everything is safe).
+          days (or show the next 3 domains due to expire when everything is safe). Results are saved
+          locally with configurable rate limiting.
         </p>
         <button type="button" className="btn btn-primary btn-sm" onClick={onOpenSettings}>
-          <Plus size={14} /> Add Domains & API Key
+          <Plus size={14} /> Add Domains &amp; API Key
         </button>
       </div>
     );
@@ -222,7 +265,7 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
-      {/* Header status bar */}
+      {/* Header status bar + Manual Refresh */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         {data?.missingApiKey ? (
           <div className="status-inline error">
@@ -254,13 +297,14 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
 
         <button
           type="button"
-          className="btn btn-icon btn-ghost"
-          onClick={() => void loadDomains(true)}
+          className="btn btn-sm"
+          onClick={() => void loadDomains({ forceRefresh: true })}
           disabled={loading}
-          title="Force fresh WhoisJSON lookup (bypasses cache)"
-          aria-label="Refresh WHOIS domains"
+          title={`Manually pull fresh dates for all domains (respects ${maxCallsPerMinute}/min limit)`}
+          aria-label="Manually refresh WHOIS domains"
         >
-          <RefreshCw size={13} />
+          <RefreshCw size={12} />
+          <span>{loading && !refreshingDomain ? 'Refreshing...' : 'Refresh'}</span>
         </button>
       </div>
 
@@ -276,6 +320,25 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
         </div>
       ) : null}
 
+      {data?.rateLimited && data.pendingCount > 0 ? (
+        <div className="status-inline" style={{ background: 'var(--accent-soft)', border: '1px solid var(--accent)', fontSize: '0.75rem', justifyContent: 'space-between' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Clock size={13} />
+            <span>
+              Paused at {data.maxCallsPerMinute}/min limit ({data.pendingCount} domain{data.pendingCount === 1 ? '' : 's'} queued — resumes in ~60s).
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={loading}
+            onClick={() => void loadDomains({ forceRefresh: false })}
+          >
+            Continue
+          </button>
+        </div>
+      ) : null}
+
       {error ? (
         <div className="status-inline error">
           <AlertCircle size={14} />
@@ -285,7 +348,7 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
 
       {!data && loading ? (
         <div style={{ color: 'var(--text-secondary)', fontSize: '0.84rem' }}>
-          Checking {config.domains.length} domain{config.domains.length === 1 ? '' : 's'} via WhoisJSON...
+          Checking {config.domains.length} domain{config.domains.length === 1 ? '' : 's'} via WhoisJSON (max {maxCallsPerMinute}/min)...
         </div>
       ) : null}
 
@@ -304,10 +367,10 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 10,
+                  gap: 8,
                 }}
               >
-                <div style={{ minWidth: 0 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <div
                     style={{
                       fontWeight: 650,
@@ -325,24 +388,39 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
                   </div>
                 </div>
 
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    padding: '4px 8px',
-                    borderRadius: 999,
-                    fontSize: '0.74rem',
-                    fontWeight: 600,
-                    whiteSpace: 'nowrap',
-                    color: meta.color,
-                    background: meta.bg,
-                    border: `1px solid ${meta.border}`,
-                    flexShrink: 0,
-                  }}
-                >
-                  <StatusIcon size={12} />
-                  <span>{meta.label}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '4px 8px',
+                      borderRadius: 999,
+                      fontSize: '0.74rem',
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      color: meta.color,
+                      background: meta.bg,
+                      border: `1px solid ${meta.border}`,
+                    }}
+                  >
+                    <StatusIcon size={12} />
+                    <span>{meta.label}</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-ghost"
+                    style={{ width: 24, height: 24 }}
+                    disabled={loading}
+                    title={`Refresh only ${item.domain} (1 API call)`}
+                    aria-label={`Refresh ${item.domain}`}
+                    onClick={() =>
+                      void loadDomains({ forceRefresh: true, onlyDomain: item.domain })
+                    }
+                  >
+                    <RefreshCw size={11} />
+                  </button>
                 </div>
               </div>
             );
@@ -351,7 +429,7 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
       ) : null}
 
       {!data?.missingApiKey && failedRecords.length > 0 ? (
-        <div className="status-inline error" style={{ fontSize: '0.74rem', marginTop: 'auto' }}>
+        <div className="status-inline error" style={{ fontSize: '0.74rem' }}>
           <AlertCircle size={13} style={{ flexShrink: 0 }} />
           <span>
             {failedRecords.length} lookup issue{failedRecords.length === 1 ? '' : 's'}:{' '}
@@ -359,6 +437,30 @@ export const WhoisWidget: React.FC<WidgetComponentProps<WhoisWidgetConfig>> = ({
               .slice(0, 2)
               .map((f) => `${f.domain} (${f.error})`)
               .join('; ')}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Saved cache & rate limit footer */}
+      {data && !data.missingApiKey ? (
+        <div
+          style={{
+            marginTop: 'auto',
+            paddingTop: 4,
+            fontSize: '0.7rem',
+            color: 'var(--text-muted)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>
+            Saved locally · {SCHEDULE_LABELS[refreshSchedule]}
+            {latestCheckedAt ? ` · Last checked ${latestCheckedAt}` : ''}
+          </span>
+          <span>
+            API budget: {data.callsUsedThisMinute}/{data.maxCallsPerMinute} this min
           </span>
         </div>
       ) : null}
@@ -421,12 +523,12 @@ export const WhoisWidgetSettings: React.FC<WidgetSettingsProps<WhoisWidgetConfig
         </div>
       ) : null}
 
-      {/* API Key & Provider */}
+      {/* API Key & Free-Tier Quota Protection */}
       <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="field-row">
           <div style={{ fontWeight: 600, fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: 6 }}>
             <KeyRound size={14} style={{ color: 'var(--accent)' }} />
-            WhoisJSON API Credentials
+            WhoisJSON API Credentials &amp; Quota Protection
           </div>
           <span className="pill">{hasApiKey ? 'Key Saved' : 'Not set'}</span>
         </div>
@@ -444,21 +546,41 @@ export const WhoisWidgetSettings: React.FC<WidgetSettingsProps<WhoisWidgetConfig
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <label className="field-label">
-            API Endpoint
+            Auto-Refresh Schedule (Saved to Disk)
             <select
               className="select"
-              value={config.provider || 'whoisjson.com'}
+              value={config.refreshSchedule || 'weekly'}
               onChange={(e) =>
-                onUpdateConfig({ provider: e.target.value as WhoisProvider })
+                onUpdateConfig({ refreshSchedule: e.target.value as WhoisRefreshSchedule })
               }
             >
-              <option value="whoisjson.com">whoisjson.com (TOKEN=)</option>
-              <option value="whoisjsonapi.com">whoisjsonapi.com (Bearer)</option>
+              <option value="daily">Once a Day (every 24h)</option>
+              <option value="weekly">Once a Week (Recommended for Free Tier)</option>
+              <option value="monthly">Once a Month (every 30 days)</option>
+              <option value="manual">Manual Refresh Only</option>
             </select>
           </label>
 
+          <label className="field-label">
+            Rate Limit (Max API Calls / Minute)
+            <input
+              type="number"
+              min={1}
+              max={60}
+              className="input"
+              value={config.maxCallsPerMinute || 20}
+              onChange={(e) =>
+                onUpdateConfig({
+                  maxCallsPerMinute: Math.max(1, Math.min(60, Number(e.target.value) || 20)),
+                })
+              }
+            />
+          </label>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <label className="field-label">
             Expiring Alert Window
             <select
@@ -475,16 +597,24 @@ export const WhoisWidgetSettings: React.FC<WidgetSettingsProps<WhoisWidgetConfig
           </label>
 
           <label className="field-label">
-            Cache Duration (hours)
-            <input
-              type="number"
-              min={1}
-              max={168}
-              className="input"
-              value={config.cacheHours || 24}
-              onChange={(e) => onUpdateConfig({ cacheHours: Number(e.target.value) || 24 })}
-            />
+            API Endpoint
+            <select
+              className="select"
+              value={config.provider || 'whoisjson.com'}
+              onChange={(e) =>
+                onUpdateConfig({ provider: e.target.value as WhoisProvider })
+              }
+            >
+              <option value="whoisjson.com">whoisjson.com (TOKEN=)</option>
+              <option value="whoisjsonapi.com">whoisjsonapi.com (Bearer)</option>
+            </select>
           </label>
+        </div>
+
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+          Results are saved locally so restarting Lifeboard uses <strong>0 API calls</strong> until
+          your chosen refresh schedule expires (or until you click <strong>Refresh</strong> on all
+          domains or on a single domain).
         </div>
       </div>
 

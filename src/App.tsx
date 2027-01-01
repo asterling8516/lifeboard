@@ -73,6 +73,7 @@ function DashboardAppInner(): React.ReactElement {
     pinned: false,
     alwaysOnTop: false,
     dockEdge: 'right',
+    displayId: null,
     isMaximized: false,
   });
   const [updater, setUpdater] = useState<UpdaterState>({
@@ -740,7 +741,9 @@ function DashboardAppInner(): React.ReactElement {
               }
             }
             if (typeof act.alwaysOnTop === 'boolean') working.window.alwaysOnTop = act.alwaysOnTop;
-            if (act.dockEdge === 'left' || act.dockEdge === 'right') working.window.dockEdge = act.dockEdge;
+            if (act.dockEdge === 'left' || act.dockEdge === 'right' || act.dockEdge === 'bottom') {
+              working.window.dockEdge = act.dockEdge;
+            }
             if (typeof act.dockPinned === 'boolean') working.window.dockPinned = act.dockPinned;
             windowChanged = true;
             logs.push({

@@ -140,9 +140,11 @@ export function createDefaultConfig(): AppConfig {
       alwaysOnTop: false,
       dockEdge: 'right',
       dockExpandedWidth: 520,
+      dockExpandedHeight: 500,
       dockRailWidth: 62,
       dockAutoCollapse: true,
       dockPinned: false,
+      displayId: null,
     },
     sync: {
       provider: 'none',

@@ -115,6 +115,9 @@ const browserFallback: LifeboardBridge = {
   async fetchGitHubUserRepos() {
     return [];
   },
+  async fetchGitHubMyRepos() {
+    return { authenticated: false, repos: [] };
+  },
   async fetchGitHubTracker(): Promise<GitHubTrackerResponse> {
     return { fetchedAt: new Date().toISOString(), repos: [], commits: [], pullRequests: [], issues: [], errors: ['Run inside Electron for full GitHub integration.'] };
   },
@@ -127,11 +130,18 @@ const browserFallback: LifeboardBridge = {
   async listOllamaModels() {
     return [];
   },
+  async listAiModels() {
+    return [];
+  },
   async lookupWhoisDomains(): Promise<WhoisLookupResponse> {
     return {
       fetchedAt: new Date().toISOString(),
       records: [],
       missingApiKey: true,
+      callsUsedThisMinute: 0,
+      maxCallsPerMinute: 20,
+      pendingCount: 0,
+      rateLimited: false,
     };
   },
   async fetchTwitterFeed(params): Promise<TwitterFeedResponse> {
@@ -188,6 +198,9 @@ const browserFallback: LifeboardBridge = {
   async checkUptimeTargets() {
     return { checkedAt: new Date().toISOString(), results: [] };
   },
+  async pollRemoteServers() {
+    return { checkedAt: new Date().toISOString(), hosts: [] };
+  },
   async getWindowState(): Promise<DockRuntimeState> {
     return {
       mode: 'full',
@@ -195,8 +208,22 @@ const browserFallback: LifeboardBridge = {
       pinned: false,
       alwaysOnTop: false,
       dockEdge: 'right',
+      displayId: null,
       isMaximized: false,
     };
+  },
+  async listDisplays() {
+    return [
+      {
+        id: 1,
+        label: `Display 1 (Primary) — ${window.screen.width}×${window.screen.height}`,
+        width: window.screen.width,
+        height: window.screen.height,
+        x: 0,
+        y: 0,
+        isPrimary: true,
+      },
+    ];
   },
   async applyWindowSettings(s): Promise<DockRuntimeState> {
     return {
@@ -205,6 +232,7 @@ const browserFallback: LifeboardBridge = {
       pinned: Boolean(s.dockPinned),
       alwaysOnTop: Boolean(s.alwaysOnTop),
       dockEdge: s.dockEdge ?? 'right',
+      displayId: s.displayId ?? null,
       isMaximized: false,
     };
   },
@@ -215,6 +243,7 @@ const browserFallback: LifeboardBridge = {
       pinned: false,
       alwaysOnTop: true,
       dockEdge: 'right',
+      displayId: null,
       isMaximized: false,
     };
   },

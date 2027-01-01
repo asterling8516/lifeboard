@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { getSecret } from './storage';
 
 export type WhoisProvider = 'whoisjson.com' | 'whoisjsonapi.com';
+export type WhoisRefreshSchedule = 'daily' | 'weekly' | 'monthly' | 'manual';
 
 export interface WhoisDomainRecord {
   domain: string;
@@ -20,6 +21,10 @@ export interface WhoisLookupResponse {
   fetchedAt: string;
   records: WhoisDomainRecord[];
   missingApiKey: boolean;
+  callsUsedThisMinute: number;
+  maxCallsPerMinute: number;
+  pendingCount: number;
+  rateLimited: boolean;
 }
 
 interface CacheEntry {
@@ -28,6 +33,28 @@ interface CacheEntry {
 }
 
 type CacheFile = Record<string, CacheEntry>;
+
+// Rolling 60-second request timestamps so we strictly honor maxCallsPerMinute across refreshes
+const recentCallTimestamps: number[] = [];
+
+function pruneRecentCalls(now = Date.now()): void {
+  const cutoff = now - 60000;
+  while (recentCallTimestamps.length > 0 && recentCallTimestamps[0] < cutoff) {
+    recentCallTimestamps.shift();
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function scheduleToCacheMs(schedule: WhoisRefreshSchedule | undefined, fallbackHours?: number): number {
+  if (schedule === 'manual') return Number.POSITIVE_INFINITY;
+  if (schedule === 'daily') return 24 * 3600000;
+  if (schedule === 'weekly') return 7 * 24 * 3600000;
+  if (schedule === 'monthly') return 30 * 24 * 3600000;
+  return Math.max(1, fallbackHours ?? 168) * 3600000;
+}
 
 function getCachePath(): string {
   const dir = app.getPath('userData');
@@ -190,12 +217,17 @@ async function fetchSingleDomain(
 export async function lookupWhoisDomains(params: {
   domains: string[];
   provider?: WhoisProvider;
+  refreshSchedule?: WhoisRefreshSchedule;
   cacheHours?: number;
+  maxCallsPerMinute?: number;
   forceRefresh?: boolean;
+  onlyDomain?: string;
 }): Promise<WhoisLookupResponse> {
   const provider: WhoisProvider = params.provider ?? 'whoisjson.com';
-  const cacheMs = Math.max(1, params.cacheHours ?? 24) * 3600000;
+  const cacheMs = scheduleToCacheMs(params.refreshSchedule, params.cacheHours);
+  const maxPerMin = Math.max(1, Math.min(60, Math.round(params.maxCallsPerMinute ?? 20)));
   const apiKey = getSecret('whoisjsonApiKey');
+  const onlyTarget = params.onlyDomain ? normalizeDomain(params.onlyDomain) : '';
 
   const uniqueDomains = Array.from(
     new Set(
@@ -205,8 +237,18 @@ export async function lookupWhoisDomains(params: {
     )
   );
 
+  pruneRecentCalls();
+
   if (uniqueDomains.length === 0) {
-    return { fetchedAt: new Date().toISOString(), records: [], missingApiKey: !apiKey };
+    return {
+      fetchedAt: new Date().toISOString(),
+      records: [],
+      missingApiKey: !apiKey,
+      callsUsedThisMinute: recentCallTimestamps.length,
+      maxCallsPerMinute: maxPerMin,
+      pendingCount: 0,
+      rateLimited: false,
+    };
   }
 
   const cache = readCache();
@@ -218,8 +260,17 @@ export async function lookupWhoisDomains(params: {
     const cacheKey = `${provider}:${domain}`;
     const cached = cache[cacheKey];
     const age = cached ? now - new Date(cached.record.checkedAt).getTime() : Infinity;
-    if (!params.forceRefresh && cached && !cached.record.error && age < cacheMs) {
+
+    const shouldForceThis =
+      Boolean(params.forceRefresh) && (!onlyTarget || domain === onlyTarget);
+
+    if (!shouldForceThis && cached && !cached.record.error && age < cacheMs) {
       records.push({ ...cached.record, fromCache: true });
+    } else if (onlyTarget && domain !== onlyTarget) {
+      // Single-domain refresh: preserve cached records for all other domains without burning API calls
+      if (cached) {
+        records.push({ ...cached.record, fromCache: true });
+      }
     } else {
       toFetch.push(domain);
     }
@@ -244,44 +295,69 @@ export async function lookupWhoisDomains(params: {
       fetchedAt: new Date().toISOString(),
       records,
       missingApiKey: true,
+      callsUsedThisMinute: recentCallTimestamps.length,
+      maxCallsPerMinute: maxPerMin,
+      pendingCount: 0,
+      rateLimited: false,
     };
   }
 
-  // Fetch uncached domains in small batches of 3 to avoid rate limiting
-  let cacheDirty = false;
-  for (let i = 0; i < toFetch.length; i += 3) {
-    const batch = toFetch.slice(i, i + 3);
-    const batchResults = await Promise.all(
-      batch.map(async (domain) => {
-        try {
-          return await fetchSingleDomain(domain, provider, apiKey);
-        } catch (err) {
-          return {
-            domain,
-            expiresAt: null,
-            checkedAt: new Date().toISOString(),
-            error: err instanceof Error ? err.message : String(err),
-          };
-        }
-      })
-    );
+  // Strictly honor maxCallsPerMinute with polite spacing and immediate cache writes
+  let pendingCount = 0;
+  let rateLimited = false;
+  const politeDelayMs = Math.min(1200, Math.max(250, Math.floor(60000 / maxPerMin / 4)));
 
-    for (const rec of batchResults) {
-      records.push({ ...rec, fromCache: false });
-      if (!rec.error && rec.expiresAt) {
-        cache[`${provider}:${rec.domain}`] = { provider, record: rec };
-        cacheDirty = true;
+  for (let i = 0; i < toFetch.length; i++) {
+    const domain = toFetch[i];
+    pruneRecentCalls();
+
+    if (recentCallTimestamps.length >= maxPerMin) {
+      rateLimited = true;
+      pendingCount = toFetch.length - i;
+      // Return previously cached data (if any) for domains deferred to next minute
+      for (let j = i; j < toFetch.length; j++) {
+        const deferred = toFetch[j];
+        const prev = cache[`${provider}:${deferred}`];
+        if (prev) {
+          records.push({ ...prev.record, fromCache: true });
+        }
       }
+      break;
+    }
+
+    if (i > 0) {
+      await sleep(politeDelayMs);
+    }
+
+    recentCallTimestamps.push(Date.now());
+    let rec: Omit<WhoisDomainRecord, 'fromCache'>;
+    try {
+      rec = await fetchSingleDomain(domain, provider, apiKey);
+    } catch (err) {
+      rec = {
+        domain,
+        expiresAt: null,
+        checkedAt: new Date().toISOString(),
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+
+    records.push({ ...rec, fromCache: false });
+    if (!rec.error && rec.expiresAt) {
+      cache[`${provider}:${rec.domain}`] = { provider, record: rec };
+      writeCache(cache);
     }
   }
 
-  if (cacheDirty) {
-    writeCache(cache);
-  }
+  pruneRecentCalls();
 
   return {
     fetchedAt: new Date().toISOString(),
     records,
     missingApiKey: false,
+    callsUsedThisMinute: recentCallTimestamps.length,
+    maxCallsPerMinute: maxPerMin,
+    pendingCount,
+    rateLimited,
   };
 }

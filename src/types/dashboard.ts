@@ -19,7 +19,8 @@ export type WidgetType =
   | 'socials'
   | 'music'
   | 'sysmon'
-  | 'uptime';
+  | 'uptime'
+  | 'servers';
 
 export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
 
@@ -91,12 +92,15 @@ export interface NotesWidgetConfig {
 }
 
 export type WhoisProvider = 'whoisjson.com' | 'whoisjsonapi.com';
+export type WhoisRefreshSchedule = 'daily' | 'weekly' | 'monthly' | 'manual';
 
 export interface WhoisWidgetConfig {
   provider: WhoisProvider;
   domains: string[];
   alertDays: 30 | 60 | 90;
-  cacheHours: number;
+  refreshSchedule: WhoisRefreshSchedule;
+  maxCallsPerMinute: number;
+  cacheHours?: number;
 }
 
 export interface TwitterWidgetConfig {
@@ -245,6 +249,24 @@ export interface UptimeWidgetConfig {
   refreshSeconds: number;
 }
 
+export type ServerProtocol = 'lifeboard-agent' | 'proxmox' | 'glances' | 'netdata';
+
+export interface RemoteServerConfig {
+  id: string;
+  name: string;
+  protocol: ServerProtocol;
+  url: string;
+  username?: string;
+  proxmoxNode?: string;
+  allowSelfSigned?: boolean;
+}
+
+export interface ServerMonitorWidgetConfig {
+  hosts: RemoteServerConfig[];
+  refreshSeconds: number;
+  showProxmoxGuests: boolean;
+}
+
 export type AnyWidgetConfig =
   | ClockWidgetConfig
   | WeatherWidgetConfig
@@ -266,7 +288,8 @@ export type AnyWidgetConfig =
   | SocialsWidgetConfig
   | MusicWidgetConfig
   | SysMonWidgetConfig
-  | UptimeWidgetConfig;
+  | UptimeWidgetConfig
+  | ServerMonitorWidgetConfig;
 
 export interface WidgetInstance {
   id: string;
@@ -326,14 +349,28 @@ export interface AiGlobalSettings {
   ollamaBaseUrl: string;
 }
 
+export type DockEdge = 'left' | 'right' | 'bottom';
+
+export interface DisplayInfo {
+  id: number;
+  label: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  isPrimary: boolean;
+}
+
 export interface WindowSettingsConfig {
   mode: 'full' | 'dock';
   alwaysOnTop: boolean;
-  dockEdge: 'left' | 'right';
-  dockExpandedWidth: number; // px (420 - 1100)
-  dockRailWidth: number; // px (56 - 76)
+  dockEdge: DockEdge;
+  dockExpandedWidth: number; // px (380 - 1100) for left/right dock
+  dockExpandedHeight: number; // px (320 - 860) for bottom dock
+  dockRailWidth: number; // px (54 - 80)
   dockAutoCollapse: boolean;
   dockPinned: boolean;
+  displayId: number | null;
 }
 
 export interface DockRuntimeState {
@@ -341,7 +378,8 @@ export interface DockRuntimeState {
   expanded: boolean;
   pinned: boolean;
   alwaysOnTop: boolean;
-  dockEdge: 'left' | 'right';
+  dockEdge: DockEdge;
+  displayId: number | null;
   isMaximized: boolean;
 }
 
@@ -498,6 +536,29 @@ export interface GitHubTrackerResponse {
   pullRequests: GitHubIssueOrPr[];
   issues: GitHubIssueOrPr[];
   errors: string[];
+}
+
+export interface GitHubAccountRepoItem {
+  fullName: string;
+  name: string;
+  owner: string;
+  isPrivate: boolean;
+  description: string | null;
+  language: string | null;
+  stars: number;
+  pushedAt: string;
+}
+
+export interface GitHubAccountReposResponse {
+  authenticated: boolean;
+  login?: string;
+  repos: GitHubAccountRepoItem[];
+}
+
+export interface AiModelOption {
+  id: string;
+  displayName: string;
+  description?: string;
 }
 
 export interface CalendarEventItem {
@@ -676,6 +737,51 @@ export interface UptimeBatchResponse {
   results: UptimeCheckResult[];
 }
 
+export interface ProxmoxGuestSummary {
+  vmid: number;
+  name: string;
+  type: 'vm' | 'lxc';
+  status: string;
+  cpuPercent: number;
+  memPercent: number;
+}
+
+export interface RemoteServerMetrics {
+  id: string;
+  name: string;
+  protocol: ServerProtocol;
+  url: string;
+  online: boolean;
+  latencyMs: number;
+  checkedAt: string;
+  hostname?: string;
+  osInfo?: string;
+  uptimeSeconds?: number;
+  cpuPercent?: number;
+  cpuCores?: number;
+  memUsedGb?: number;
+  memTotalGb?: number;
+  memPercent?: number;
+  diskUsedGb?: number;
+  diskTotalGb?: number;
+  diskPercent?: number;
+  tempC?: number;
+  proxmox?: {
+    nodeName: string;
+    vmsRunning: number;
+    vmsTotal: number;
+    lxcRunning: number;
+    lxcTotal: number;
+    guests: ProxmoxGuestSummary[];
+  };
+  error?: string;
+}
+
+export interface RemoteServersResponse {
+  checkedAt: string;
+  hosts: RemoteServerMetrics[];
+}
+
 export interface AppStateSummaryForAi {
   activePageName: string;
   pages: Array<{ id: string; name: string; widgetCount: number }>;
@@ -685,7 +791,7 @@ export interface AppStateSummaryForAi {
   accentColor: string;
   windowMode: 'full' | 'dock';
   alwaysOnTop: boolean;
-  dockEdge: 'left' | 'right';
+  dockEdge: DockEdge;
 }
 
 export interface LifeboardAiAction {
@@ -740,6 +846,10 @@ export interface WhoisLookupResponse {
   fetchedAt: string;
   records: WhoisDomainRecord[];
   missingApiKey: boolean;
+  callsUsedThisMinute: number;
+  maxCallsPerMinute: number;
+  pendingCount: number;
+  rateLimited: boolean;
 }
 
 export interface SocialPostItem {
@@ -816,6 +926,7 @@ export interface LifeboardBridge {
     units: 'imperial' | 'metric';
   }) => Promise<WeatherForecastResult>;
   fetchGitHubUserRepos: (username: string) => Promise<string[]>;
+  fetchGitHubMyRepos: () => Promise<GitHubAccountReposResponse>;
   fetchGitHubTracker: (params: {
     repos: string[];
     username?: string;
@@ -847,11 +958,15 @@ export interface LifeboardBridge {
     searchedQueries: string[];
   }>;
   listOllamaModels: (baseUrl?: string) => Promise<string[]>;
+  listAiModels: (params: { provider: AiProvider; baseUrl?: string }) => Promise<AiModelOption[]>;
   lookupWhoisDomains: (params: {
     domains: string[];
     provider?: WhoisProvider;
+    refreshSchedule?: WhoisRefreshSchedule;
     cacheHours?: number;
+    maxCallsPerMinute?: number;
     forceRefresh?: boolean;
+    onlyDomain?: string;
   }) => Promise<WhoisLookupResponse>;
   fetchTwitterFeed: (params: {
     mode: 'api' | 'rss';
@@ -888,12 +1003,14 @@ export interface LifeboardBridge {
     embed?: { title: string; description: string; color?: number; footer?: string };
   }) => Promise<{ ok: boolean }>;
 
-  // PC Monitor & Uptime Monitor
+  // PC Monitor, Remote Servers & Uptime Monitor
   getSystemMetrics: () => Promise<SystemMetricsSnapshot>;
+  pollRemoteServers: (hosts: RemoteServerConfig[]) => Promise<RemoteServersResponse>;
   checkUptimeTargets: (targets: UptimeTargetConfig[]) => Promise<UptimeBatchResponse>;
 
   // Window, Always-On-Top & Collapsible Edge Dock controls
   getWindowState: () => Promise<DockRuntimeState>;
+  listDisplays: () => Promise<DisplayInfo[]>;
   applyWindowSettings: (settings: Partial<WindowSettingsConfig>) => Promise<DockRuntimeState>;
   setDockExpanded: (expanded: boolean) => Promise<DockRuntimeState>;
   setDockHoldOpen: (hold: boolean) => Promise<void>;

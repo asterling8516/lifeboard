@@ -76,6 +76,70 @@ async function ghFetch<T>(url: string, headers: Record<string, string>): Promise
   return { data, remaining };
 }
 
+export interface GitHubAccountRepoItem {
+  fullName: string;
+  name: string;
+  owner: string;
+  isPrivate: boolean;
+  description: string | null;
+  language: string | null;
+  stars: number;
+  pushedAt: string;
+}
+
+export interface GitHubAccountReposResponse {
+  authenticated: boolean;
+  login?: string;
+  repos: GitHubAccountRepoItem[];
+}
+
+export async function fetchAuthenticatedUserRepos(): Promise<GitHubAccountReposResponse> {
+  const token = getSecret('githubToken');
+  if (!token) {
+    return { authenticated: false, repos: [] };
+  }
+  const headers = buildHeaders(token);
+
+  let login: string | undefined;
+  try {
+    const me = await ghFetch<{ login: string }>('https://api.github.com/user', headers);
+    login = me.data.login;
+  } catch {
+    // Non-fatal; continue to fetch repos
+  }
+
+  const { data } = await ghFetch<
+    Array<{
+      full_name: string;
+      name: string;
+      private: boolean;
+      description: string | null;
+      language: string | null;
+      stargazers_count: number;
+      pushed_at: string;
+      owner?: { login?: string };
+    }>
+  >(
+    'https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&sort=pushed&per_page=100',
+    headers
+  );
+
+  return {
+    authenticated: true,
+    login,
+    repos: data.map((r) => ({
+      fullName: r.full_name,
+      name: r.name,
+      owner: r.owner?.login ?? r.full_name.split('/')[0],
+      isPrivate: Boolean(r.private),
+      description: r.description,
+      language: r.language,
+      stars: r.stargazers_count,
+      pushedAt: r.pushed_at,
+    })),
+  };
+}
+
 export async function fetchUserRepos(username: string): Promise<string[]> {
   const clean = username.trim();
   if (!clean) return [];

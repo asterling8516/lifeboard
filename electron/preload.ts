@@ -29,6 +29,7 @@ const api = {
 
   // GitHub
   fetchGitHubUserRepos: (username: string) => ipcRenderer.invoke('github:userRepos', username),
+  fetchGitHubMyRepos: () => ipcRenderer.invoke('github:myRepos'),
   fetchGitHubTracker: (params: {
     repos: string[];
     username?: string;
@@ -47,13 +48,18 @@ const api = {
   // AI
   sendAiChat: (payload: unknown) => ipcRenderer.invoke('ai:chat', payload),
   listOllamaModels: (baseUrl?: string) => ipcRenderer.invoke('ai:ollamaModels', baseUrl),
+  listAiModels: (params: { provider: string; baseUrl?: string }) =>
+    ipcRenderer.invoke('ai:listModels', params),
 
   // WhoisJSON Domain Expiry
   lookupWhoisDomains: (params: {
     domains: string[];
     provider?: 'whoisjson.com' | 'whoisjsonapi.com';
+    refreshSchedule?: 'daily' | 'weekly' | 'monthly' | 'manual';
     cacheHours?: number;
+    maxCallsPerMinute?: number;
     forceRefresh?: boolean;
+    onlyDomain?: string;
   }) => ipcRenderer.invoke('whois:lookup', params),
 
   // X / Twitter & Telegram Feeds
@@ -86,12 +92,14 @@ const api = {
     embed?: { title: string; description: string; color?: number; footer?: string };
   }) => ipcRenderer.invoke('discord:webhook', params),
 
-  // PC Monitor & Uptime Monitor
+  // PC Monitor, Remote Servers & Uptime Monitor
   getSystemMetrics: () => ipcRenderer.invoke('sysmon:metrics'),
+  pollRemoteServers: (hosts: unknown[]) => ipcRenderer.invoke('servers:poll', hosts),
   checkUptimeTargets: (targets: unknown[]) => ipcRenderer.invoke('uptime:check', targets),
 
   // Window, Always-On-Top & Collapsible Edge Dock controls
   getWindowState: () => ipcRenderer.invoke('window:getState'),
+  listDisplays: () => ipcRenderer.invoke('window:listDisplays'),
   applyWindowSettings: (settings: unknown) => ipcRenderer.invoke('window:applySettings', settings),
   setDockExpanded: (expanded: boolean) => ipcRenderer.invoke('window:setDockExpanded', expanded),
   setDockHoldOpen: (hold: boolean) => ipcRenderer.invoke('window:setDockHoldOpen', hold),

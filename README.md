@@ -33,6 +33,7 @@ A deeply customizable cross-platform (**Windows & Linux**) personal life dashboa
 - **D&D Dice Roller**: Polyhedral dice (`d4`–`d100`), Advantage/Disadvantage with NAT 20/NAT 1 highlights, custom formulas (`4d6kh3`, `8d6`), saved roll macros, roll log, and optional Discord webhook roll-posting.
 - **Focus Timer**: Circular Pomodoro focus & break timer with gentle audio chime, desktop notifications, and daily focus tracking.
 - **PC Monitor**: Live CPU, RAM, disk usage, system uptime, and local IP on Windows & Linux.
+- **Network & Server Monitor**: Multi-protocol remote resource monitor for **Proxmox VE** (node CPU/RAM/Disk + running VMs & LXCs with self-signed TLS support), **Lifeboard Mini-Agent** (`agent/lifeboard-agent.mjs` — zero-dependency script for any Windows/Linux PC), **Glances**, and **Netdata**.
 - **Uptime Monitor**: Live HTTP health checks, latency tracking, and history sparklines for websites and homelab services.
 - **RSS Feed Reader**: Subscribe to blogs, news, Reddit `.rss`, YouTube channels, and Atom feeds in one color-coded reader.
 - **Audiobookshelf**: Continue listening progress, cover art, recently added library items, and daily/total listening stats from your Audiobookshelf server.

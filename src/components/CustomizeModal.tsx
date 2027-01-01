@@ -13,6 +13,7 @@ import {
   Image,
   KeyRound,
   Lock,
+  Monitor,
   Palette,
   RefreshCw,
   RotateCcw,
@@ -24,9 +25,12 @@ import { bridge } from '../services/bridge';
 import { THEME_PRESETS } from '../state/defaults';
 import type {
   AiGlobalSettings,
+  AiModelOption,
   AiProvider,
   AppConfig,
   BackgroundStyle,
+  DisplayInfo,
+  DockEdge,
   SyncProviderType,
   SyncSettingsConfig,
   SyncStatusResult,
@@ -88,14 +92,55 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
   const [secretStatus, setSecretStatus] = useState<Record<string, boolean>>({});
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
   const [secretNotice, setSecretNotice] = useState<string>('');
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
-  const [ollamaLoading, setOllamaLoading] = useState(false);
+  const [providerModels, setProviderModels] = useState<AiModelOption[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState('');
+  const [customModelMode, setCustomModelMode] = useState(false);
+  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [backupNotice, setBackupNotice] = useState('');
+
+  const { theme, ai, window: win, sync } = config;
+
+  const refreshDisplays = () => {
+    bridge.listDisplays().then(setDisplays).catch(() => {});
+  };
+
+  const handleFetchProviderModels = async (providerOverride?: AiProvider) => {
+    const targetProvider = providerOverride ?? ai.provider;
+    setModelsLoading(true);
+    setModelsError('');
+    try {
+      const baseUrl =
+        targetProvider === 'openai'
+          ? ai.openaiBaseUrl
+          : targetProvider === 'ollama'
+            ? ai.ollamaBaseUrl
+            : undefined;
+      const list = await bridge.listAiModels({ provider: targetProvider, baseUrl });
+      setProviderModels(list);
+      setCustomModelMode(false);
+      if (list.length > 0 && !list.some((m) => m.id === ai.models[targetProvider])) {
+        onUpdateAi({ models: { ...ai.models, [targetProvider]: list[0].id } });
+      }
+    } catch (err) {
+      setProviderModels([]);
+      setModelsError(err instanceof Error ? err.message : 'Could not fetch models');
+    } finally {
+      setModelsLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
     bridge.getSecretsStatus().then(setSecretStatus).catch(() => {});
+    refreshDisplays();
   }, [open]);
+
+  // Automatically ping active AI provider for live models when opening AI tab or switching provider
+  useEffect(() => {
+    if (!open || tab !== 'ai') return;
+    void handleFetchProviderModels(ai.provider);
+  }, [open, tab, ai.provider]);
 
   const saveSecretKey = async (key: string, label: string) => {
     const val = secretDrafts[key] ?? '';
@@ -108,27 +153,14 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
         ? `${label} saved${res.encrypted ? ' (OS-encrypted)' : ''}.`
         : `${label} cleared.`
     );
-  };
-
-  const handleFetchOllama = async () => {
-    setOllamaLoading(true);
-    try {
-      const models = await bridge.listOllamaModels(config.ai.ollamaBaseUrl);
-      setOllamaModels(models);
-      if (models.length > 0 && !models.includes(config.ai.models.ollama)) {
-        onUpdateAi({ models: { ...config.ai.models, ollama: models[0] } });
-      }
-      setSecretNotice(
-        models.length > 0
-          ? `Found ${models.length} local Ollama model(s).`
-          : 'Ollama responded, but no models are installed yet.'
-      );
-    } catch (err) {
-      setSecretNotice(
-        `Could not reach Ollama: ${err instanceof Error ? err.message : String(err)}`
-      );
-    } finally {
-      setOllamaLoading(false);
+    // Immediately refresh available AI models after saving an AI key
+    if (
+      val.trim() &&
+      ((key === 'geminiApiKey' && ai.provider === 'gemini') ||
+        (key === 'openaiApiKey' && ai.provider === 'openai') ||
+        (key === 'anthropicApiKey' && ai.provider === 'anthropic'))
+    ) {
+      void handleFetchProviderModels(ai.provider);
     }
   };
 
@@ -156,7 +188,6 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
     }
   };
 
-  const { theme, ai, window: win, sync } = config;
   const customColors = theme.customColors;
 
   const updateCustomColor = (
@@ -574,18 +605,53 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                     className="select"
                     value={win.dockEdge}
                     onChange={(e) =>
-                      onUpdateWindow({ dockEdge: e.target.value as 'left' | 'right' })
+                      onUpdateWindow({ dockEdge: e.target.value as DockEdge })
                     }
                   >
-                    <option value="right">Right Edge</option>
-                    <option value="left">Left Edge</option>
+                    <option value="right">Right Edge (Vertical Rail)</option>
+                    <option value="left">Left Edge (Vertical Rail)</option>
+                    <option value="bottom">Bottom Edge (Horizontal Bar)</option>
                   </select>
                 </label>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              {/* Multi-Monitor Target Display Selector */}
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                <label className="field-label" style={{ flex: 1 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <Monitor size={13} style={{ color: 'var(--accent)' }} />
+                    Target Monitor / Display
+                  </span>
+                  <select
+                    className="select"
+                    value={win.displayId ?? ''}
+                    onChange={(e) =>
+                      onUpdateWindow({
+                        displayId: e.target.value ? Number(e.target.value) : null,
+                      })
+                    }
+                  >
+                    <option value="">Auto / Primary Display</option>
+                    {displays.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={refreshDisplays}
+                  title="Re-detect connected monitors"
+                >
+                  <RefreshCw size={14} /> Detect
+                </button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
                 <label className="field-label">
-                  Expanded Dock Width ({win.dockExpandedWidth}px)
+                  Side Dock Width ({win.dockExpandedWidth}px)
                   <input
                     type="range"
                     min={380}
@@ -599,7 +665,21 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                 </label>
 
                 <label className="field-label">
-                  Collapsed Rail Width ({win.dockRailWidth}px)
+                  Bottom Dock Height ({win.dockExpandedHeight || 500}px)
+                  <input
+                    type="range"
+                    min={320}
+                    max={860}
+                    step={20}
+                    value={win.dockExpandedHeight || 500}
+                    onChange={(e) =>
+                      onUpdateWindow({ dockExpandedHeight: Number(e.target.value) })
+                    }
+                  />
+                </label>
+
+                <label className="field-label">
+                  Collapsed Rail Size ({win.dockRailWidth}px)
                   <input
                     type="range"
                     min={54}
@@ -709,13 +789,16 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
               </div>
             ) : null}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 14, alignItems: 'end' }}>
               <label className="field-label">
                 Default AI Provider
                 <select
                   className="select"
                   value={ai.provider}
-                  onChange={(e) => onUpdateAi({ provider: e.target.value as AiProvider })}
+                  onChange={(e) => {
+                    const nextProv = e.target.value as AiProvider;
+                    onUpdateAi({ provider: nextProv });
+                  }}
                 >
                   <option value="gemini">Google Gemini</option>
                   <option value="openai">OpenAI / OpenAI-Compatible</option>
@@ -724,20 +807,80 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                 </select>
               </label>
 
-              <label className="field-label">
-                Active Model ({ai.provider})
-                <input
-                  className="input"
-                  value={ai.models[ai.provider]}
-                  onChange={(e) =>
-                    onUpdateAi({
-                      models: { ...ai.models, [ai.provider]: e.target.value },
-                    })
-                  }
-                  placeholder="Model ID"
-                />
-              </label>
+              <div className="field-label">
+                <div className="field-row">
+                  <span>
+                    Active Model ({ai.provider})
+                    {providerModels.length > 0 ? ` — ${providerModels.length} live` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    style={{ padding: '1px 7px', fontSize: '0.73rem' }}
+                    onClick={() => void handleFetchProviderModels(ai.provider)}
+                    disabled={modelsLoading}
+                  >
+                    <RefreshCw size={11} />
+                    {modelsLoading ? 'Fetching...' : 'Refresh Models'}
+                  </button>
+                </div>
+
+                {providerModels.length > 0 && !customModelMode ? (
+                  <select
+                    className="select"
+                    value={
+                      providerModels.some((m) => m.id === ai.models[ai.provider])
+                        ? ai.models[ai.provider]
+                        : '__custom__'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setCustomModelMode(true);
+                      } else {
+                        onUpdateAi({
+                          models: { ...ai.models, [ai.provider]: e.target.value },
+                        });
+                      }
+                    }}
+                  >
+                    {providerModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id}
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom model ID...</option>
+                  </select>
+                ) : (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      className="input"
+                      value={ai.models[ai.provider]}
+                      onChange={(e) =>
+                        onUpdateAi({
+                          models: { ...ai.models, [ai.provider]: e.target.value },
+                        })
+                      }
+                      placeholder="Model ID"
+                    />
+                    {providerModels.length > 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setCustomModelMode(false)}
+                      >
+                        List
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+              </div>
             </div>
+
+            {modelsError ? (
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                Model list note: {modelsError}
+              </div>
+            ) : null}
 
             {ai.provider === 'openai' ? (
               <label className="field-label">
@@ -752,43 +895,25 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
             ) : null}
 
             {ai.provider === 'ollama' ? (
-              <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
-                  <label className="field-label" style={{ flex: 1 }}>
-                    Ollama Server URL
-                    <input
-                      className="input"
-                      value={ai.ollamaBaseUrl}
-                      onChange={(e) => onUpdateAi({ ollamaBaseUrl: e.target.value })}
-                      placeholder="http://localhost:11434"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={handleFetchOllama}
-                    disabled={ollamaLoading}
-                  >
-                    <RefreshCw size={14} />
-                    {ollamaLoading ? 'Checking...' : 'Detect Models'}
-                  </button>
-                </div>
-                {ollamaModels.length > 0 ? (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                    {ollamaModels.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        className={`context-chip${ai.models.ollama === m ? ' enabled' : ''}`}
-                        onClick={() =>
-                          onUpdateAi({ models: { ...ai.models, ollama: m } })
-                        }
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
+              <div className="item-card" style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                <label className="field-label" style={{ flex: 1 }}>
+                  Ollama Server URL
+                  <input
+                    className="input"
+                    value={ai.ollamaBaseUrl}
+                    onChange={(e) => onUpdateAi({ ollamaBaseUrl: e.target.value })}
+                    placeholder="http://localhost:11434"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => void handleFetchProviderModels('ollama')}
+                  disabled={modelsLoading}
+                >
+                  <RefreshCw size={14} />
+                  {modelsLoading ? 'Checking...' : 'Detect Models'}
+                </button>
               </div>
             ) : null}
 

@@ -4,6 +4,7 @@ import {
   Layers,
   LayoutGrid,
   Maximize2,
+  Monitor,
   Palette,
   Pin,
   PinOff,
@@ -13,9 +14,12 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { bridge } from '../services/bridge';
 import type {
   AiGlobalSettings,
   DashboardPage,
+  DisplayInfo,
+  DockEdge,
   DockRuntimeState,
   UpdaterState,
   WindowSettingsConfig,
@@ -67,9 +71,11 @@ export const DockShell: React.FC<DockShellProps> = ({
   const [focusedWidgetId, setFocusedWidgetId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [now, setNow] = useState(() => new Date());
+  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
 
   useEffect(() => {
     const t = window.setInterval(() => setNow(new Date()), 15000);
+    bridge.listDisplays().then(setDisplays).catch(() => {});
     return () => window.clearInterval(t);
   }, []);
 
@@ -103,13 +109,34 @@ export const DockShell: React.FC<DockShellProps> = ({
   }, [activeWidgets, focusedWidgetId, searchQuery]);
 
   const isExpanded = dockState.expanded;
-  const isLeft = dockState.dockEdge === 'left';
+  const edge = dockState.dockEdge;
+  const isLeft = edge === 'left';
+  const isBottom = edge === 'bottom';
+
+  const cycleDockEdge = () => {
+    const order: DockEdge[] = ['right', 'bottom', 'left'];
+    const next = order[(order.indexOf(edge) + 1) % order.length];
+    onUpdateWindowSettings({ dockEdge: next });
+  };
+
+  const cycleMonitor = async () => {
+    const list = await bridge.listDisplays().catch(() => displays);
+    setDisplays(list);
+    if (list.length <= 1) return;
+    const currentIdx = list.findIndex((d) => d.id === windowSettings.displayId);
+    const nextDisplay = list[(currentIdx + 1) % list.length];
+    onUpdateWindowSettings({ displayId: nextDisplay.id });
+  };
 
   const railElement = (
     <aside
-      className="dock-rail"
+      className={`dock-rail${isBottom ? ' horizontal' : ''}`}
       aria-label="Lifeboard quick rail"
-      style={{ width: windowSettings.dockRailWidth || 62 }}
+      style={
+        isBottom
+          ? { height: windowSettings.dockRailWidth || 62 }
+          : { width: windowSettings.dockRailWidth || 62 }
+      }
     >
       <div className="dock-rail-top">
         <button
@@ -123,8 +150,16 @@ export const DockShell: React.FC<DockShellProps> = ({
         </button>
 
         <div className="dock-mini-clock" title={now.toLocaleString()}>
-          <span>{timeHh}</span>
-          <span>{timeMm}</span>
+          {isBottom ? (
+            <span>
+              {timeHh}:{timeMm}
+            </span>
+          ) : (
+            <>
+              <span>{timeHh}</span>
+              <span>{timeMm}</span>
+            </>
+          )}
         </div>
       </div>
 
@@ -159,7 +194,7 @@ export const DockShell: React.FC<DockShellProps> = ({
         })}
       </nav>
 
-      {/* Bottom Quick Controls */}
+      {/* Bottom / Right Quick Controls */}
       <div className="dock-rail-bottom">
         <button
           type="button"
@@ -173,14 +208,24 @@ export const DockShell: React.FC<DockShellProps> = ({
           {windowSettings.dockPinned ? <Pin size={15} /> : <PinOff size={15} />}
         </button>
 
+        {displays.length > 1 ? (
+          <button
+            type="button"
+            className="dock-rail-item"
+            title="Move dock to next monitor"
+            aria-label="Switch monitor"
+            onClick={() => void cycleMonitor()}
+          >
+            <Monitor size={15} />
+          </button>
+        ) : null}
+
         <button
           type="button"
           className="dock-rail-item"
-          title={`Move dock to ${isLeft ? 'right' : 'left'} edge`}
-          aria-label="Switch dock screen edge"
-          onClick={() =>
-            onUpdateWindowSettings({ dockEdge: isLeft ? 'right' : 'left' })
-          }
+          title="Cycle dock edge (Right → Bottom → Left)"
+          aria-label="Cycle dock screen edge"
+          onClick={cycleDockEdge}
         >
           <ArrowLeftRight size={15} />
         </button>
@@ -382,7 +427,7 @@ export const DockShell: React.FC<DockShellProps> = ({
 
   return (
     <div
-      className={`dock-capsule${isExpanded ? ' expanded' : ' collapsed'}${isLeft ? ' edge-left' : ' edge-right'}`}
+      className={`dock-capsule${isExpanded ? ' expanded' : ' collapsed'} edge-${edge}`}
     >
       {isLeft ? (
         <>

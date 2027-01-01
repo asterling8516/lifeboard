@@ -18,6 +18,7 @@ import {
   Rss,
   Search,
   Send,
+  Server,
   StickyNote,
   Timer,
   Workflow,
@@ -41,6 +42,7 @@ import { N8nWidget, N8nWidgetSettings } from './N8nWidget';
 import { NotesWidget, NotesWidgetSettings } from './NotesWidget';
 import { ObsidianWidget, ObsidianWidgetSettings } from './ObsidianWidget';
 import { RssWidget, RssWidgetSettings } from './RssWidget';
+import { ServerMonitorWidget, ServerMonitorWidgetSettings } from './ServerMonitorWidget';
 import { SocialsWidget, SocialsWidgetSettings } from './SocialsWidget';
 import { SysMonWidget, SysMonWidgetSettings } from './SysMonWidget';
 import { TasksWidget, TasksWidgetSettings } from './TasksWidget';
@@ -205,7 +207,8 @@ export const WIDGET_DEFINITIONS: WidgetDefinition[] = [
       provider: 'whoisjson.com',
       domains: [],
       alertDays: 90,
-      cacheHours: 24,
+      refreshSchedule: 'weekly',
+      maxCallsPerMinute: 20,
     }),
     component: WhoisWidget,
     settingsComponent: WhoisWidgetSettings,
@@ -455,6 +458,22 @@ export const WIDGET_DEFINITIONS: WidgetDefinition[] = [
     }),
     component: UptimeWidget,
     settingsComponent: UptimeWidgetSettings,
+  },
+  {
+    type: 'servers',
+    name: 'Network & Server Monitor',
+    description: 'Monitor remote PCs & servers via Proxmox VE (nodes, VMs, LXCs), Lifeboard Mini-Agent, Glances, or Netdata.',
+    category: 'Developer',
+    icon: Server,
+    defaultSize: { w: 4, h: 4 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      hosts: [],
+      refreshSeconds: 15,
+      showProxmoxGuests: true,
+    }),
+    component: ServerMonitorWidget,
+    settingsComponent: ServerMonitorWidgetSettings,
   },
 ];
 
