@@ -150,6 +150,44 @@ const browserFallback: LifeboardBridge = {
       errors: ['Run inside the Electron desktop app to load Telegram feeds.'],
     };
   },
+  async sendTelegramMessage() {
+    throw new Error('Sending Telegram messages requires the Electron desktop app.');
+  },
+  async fetchDiscordMessages(params) {
+    return {
+      fetchedAt: new Date().toISOString(),
+      channelId: params.channelId,
+      messages: [],
+      missingToken: true,
+    };
+  },
+  async sendDiscordMessage() {
+    throw new Error('Sending Discord messages requires the Electron desktop app.');
+  },
+  async postDiscordWebhook() {
+    throw new Error('Posting to Discord webhooks requires the Electron desktop app.');
+  },
+  async getSystemMetrics() {
+    return {
+      sampledAt: new Date().toISOString(),
+      hostname: 'browser-preview',
+      platform: 'web',
+      osRelease: '',
+      arch: 'x64',
+      cpuModel: 'Browser Preview',
+      cpuCores: navigator.hardwareConcurrency || 4,
+      cpuPercent: 0,
+      memUsedGb: 0,
+      memTotalGb: 0,
+      memPercent: 0,
+      uptimeSeconds: 0,
+      localIp: '127.0.0.1',
+      disks: [],
+    };
+  },
+  async checkUptimeTargets() {
+    return { checkedAt: new Date().toISOString(), results: [] };
+  },
   async getWindowState(): Promise<DockRuntimeState> {
     return {
       mode: 'full',

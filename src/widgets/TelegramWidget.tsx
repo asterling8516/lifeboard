@@ -47,7 +47,14 @@ export const TelegramWidget: React.FC<WidgetComponentProps<TelegramWidgetConfig>
   const [data, setData] = useState<TelegramFeedResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyChatId, setReplyChatId] = useState(config.chatIdFilter || '');
+  const [sending, setSending] = useState(false);
   const { publishSnapshot, removeSnapshot } = useDashboardContextBus();
+
+  useEffect(() => {
+    if (config.chatIdFilter) setReplyChatId(config.chatIdFilter);
+  }, [config.chatIdFilter]);
 
   const isConfigured =
     config.mode === 'bot-api' ? true : config.channels.length > 0;
@@ -249,6 +256,55 @@ export const TelegramWidget: React.FC<WidgetComponentProps<TelegramWidgetConfig>
             ? 'No bot messages received yet. Send a message to your bot or post in a channel where your bot is an admin, then refresh.'
             : 'No recent messages found.'}
         </div>
+      ) : null}
+
+      {/* Two-way Send Reply bar in Bot API mode */}
+      {config.mode === 'bot-api' && !data?.missingBotToken ? (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const targetChat = (config.chatIdFilter || replyChatId).trim();
+            if (!targetChat || !replyText.trim() || sending) return;
+            setSending(true);
+            setError(null);
+            try {
+              await bridge.sendTelegramMessage({ chatId: targetChat, text: replyText.trim() });
+              setReplyText('');
+              void loadFeed();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Failed to send Telegram message');
+            } finally {
+              setSending(false);
+            }
+          }}
+          style={{ display: 'flex', gap: 6, flexShrink: 0, marginTop: 'auto' }}
+        >
+          {!config.chatIdFilter ? (
+            <input
+              className="input"
+              style={{ width: 110, fontSize: '0.78rem', padding: '5px 8px' }}
+              placeholder="Chat ID"
+              value={replyChatId}
+              onChange={(e) => setReplyChatId(e.target.value)}
+            />
+          ) : null}
+          <input
+            className="input"
+            style={{ fontSize: '0.82rem', padding: '5px 9px' }}
+            placeholder="Send message via bot..."
+            value={replyText}
+            onChange={(e) => setReplyText(e.target.value)}
+            disabled={sending}
+          />
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            disabled={sending || !replyText.trim() || !(config.chatIdFilter || replyChatId).trim()}
+            aria-label="Send Telegram message"
+          >
+            <Send size={13} />
+          </button>
+        </form>
       ) : null}
     </div>
   );

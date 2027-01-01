@@ -70,6 +70,25 @@ const api = {
     chatIdFilter?: string;
     maxItems?: number;
   }) => ipcRenderer.invoke('telegram:feed', params),
+  sendTelegramMessage: (params: { chatId: string; text: string }) =>
+    ipcRenderer.invoke('telegram:send', params),
+
+  // Discord Bot & Webhook
+  fetchDiscordMessages: (params: { channelId: string; limit?: number }) =>
+    ipcRenderer.invoke('discord:messages', params),
+  sendDiscordMessage: (params: { channelId: string; content: string }) =>
+    ipcRenderer.invoke('discord:send', params),
+  postDiscordWebhook: (params: {
+    webhookUrl?: string;
+    secretKey?: string;
+    username?: string;
+    content?: string;
+    embed?: { title: string; description: string; color?: number; footer?: string };
+  }) => ipcRenderer.invoke('discord:webhook', params),
+
+  // PC Monitor & Uptime Monitor
+  getSystemMetrics: () => ipcRenderer.invoke('sysmon:metrics'),
+  checkUptimeTargets: (targets: unknown[]) => ipcRenderer.invoke('uptime:check', targets),
 
   // Window, Always-On-Top & Collapsible Edge Dock controls
   getWindowState: () => ipcRenderer.invoke('window:getState'),

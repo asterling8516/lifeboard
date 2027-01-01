@@ -27,12 +27,19 @@ A deeply customizable cross-platform (**Windows & Linux**) personal life dashboa
 - **GitHub Tracker**: Track `owner/repo` lists or import from a GitHub username—view repos, stars, releases, commits, PRs, and open issues.
 - **Domain Expiry (WhoisJSON)**: Monitors domains via WhoisJSON with local disk caching—displays domains expiring within 90/60/30 days, or automatically lists the next 3 soonest-expiring domains when all are clear.
 - **X / Twitter Feed**: Glanceable account feed supporting both RSS/Nitter/RSSHub (no API key) and official X API v2 Bearer Token.
-- **Telegram Feed**: Stream public Telegram channels (no token needed) or private channels/groups via a `@BotFather` token.
+- **Telegram Feed**: Stream public Telegram channels (no token needed) or send & receive messages in private channels/groups via a `@BotFather` token.
+- **Socials & Chat Hub**: Send & receive messages across Discord, WhatsApp, Telegram Web, Messenger, Slack, and Bluesky via isolated persistent webviews, plus native Discord Bot send/receive & Webhook quick-post.
+- **Music Player Hub**: Switch between YouTube Music, Spotify, Apple Music, SoundCloud, or custom self-hosted music players.
+- **D&D Dice Roller**: Polyhedral dice (`d4`–`d100`), Advantage/Disadvantage with NAT 20/NAT 1 highlights, custom formulas (`4d6kh3`, `8d6`), saved roll macros, roll log, and optional Discord webhook roll-posting.
+- **Focus Timer**: Circular Pomodoro focus & break timer with gentle audio chime, desktop notifications, and daily focus tracking.
+- **PC Monitor**: Live CPU, RAM, disk usage, system uptime, and local IP on Windows & Linux.
+- **Uptime Monitor**: Live HTTP health checks, latency tracking, and history sparklines for websites and homelab services.
 - **RSS Feed Reader**: Subscribe to blogs, news, Reddit `.rss`, YouTube channels, and Atom feeds in one color-coded reader.
 - **Audiobookshelf**: Continue listening progress, cover art, recently added library items, and daily/total listening stats from your Audiobookshelf server.
 - **n8n Executions**: Monitor live n8n workflow runs, spot failures instantly, and activate or pause workflows directly from your dashboard.
 - **Quick Scratchpad**: Lightweight checklist or freeform notes pad synced to AI context.
 - **Lifeboard AI Chat**: Multi-provider assistant with live dashboard context, Web Search, and App Control.
+- **Non-Destructive Widget Toggle**: Turn any widget Off to keep your board uncluttered without losing its saved settings, and turn it back On anytime.
 
 ## Running Locally
 

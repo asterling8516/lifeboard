@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Copy,
+  EyeOff,
   GripVertical,
   Maximize2,
   Settings,
@@ -20,6 +21,7 @@ interface BentoGridProps {
   onUpdateWidgetConfig: (widgetId: string, partial: Record<string, unknown>) => void;
   onOpenWidgetSettings: (widgetId: string) => void;
   onDuplicateWidget: (widgetId: string) => void;
+  onHideWidget: (widgetId: string) => void;
   onRemoveWidget: (widgetId: string) => void;
 }
 
@@ -70,7 +72,7 @@ function resolveCollisions(
     if (!current) continue;
 
     for (const other of next) {
-      if (other.id === current.id || other.id === movedId) continue;
+      if (other.id === current.id || other.id === movedId || other.hidden) continue;
       if (rectsOverlap(current, other)) {
         other.y = current.y + current.h;
         queue.push(other.id);
@@ -91,6 +93,7 @@ export const BentoGrid: React.FC<BentoGridProps> = ({
   onUpdateWidgetConfig,
   onOpenWidgetSettings,
   onDuplicateWidget,
+  onHideWidget,
   onRemoveWidget,
 }) => {
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -183,15 +186,20 @@ export const BentoGrid: React.FC<BentoGridProps> = ({
     window.addEventListener('pointercancel', onUp);
   };
 
+  const visibleWidgets = useMemo(
+    () => widgets.filter((w) => !w.hidden),
+    [widgets]
+  );
+
   const renderedWidgets = useMemo(() => {
-    if (!interaction) return widgets;
-    return resolveCollisions(widgets, interaction.widgetId, {
+    if (!interaction) return visibleWidgets;
+    return resolveCollisions(visibleWidgets, interaction.widgetId, {
       x: interaction.curX,
       y: interaction.curY,
       w: interaction.curW,
       h: interaction.curH,
     });
-  }, [widgets, interaction]);
+  }, [visibleWidgets, interaction]);
 
   return (
     <div
@@ -281,6 +289,15 @@ export const BentoGrid: React.FC<BentoGridProps> = ({
                   </button>
                   {editMode ? (
                     <>
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-ghost"
+                        title="Hide widget (keeps settings saved)"
+                        aria-label={`Hide ${widget.title}`}
+                        onClick={() => onHideWidget(widget.id)}
+                      >
+                        <EyeOff size={14} />
+                      </button>
                       <button
                         type="button"
                         className="btn btn-icon btn-ghost"

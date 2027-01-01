@@ -810,6 +810,9 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                 { key: 'googleSearchCx', label: 'Google Custom Search Engine ID / CX (optional)', placeholder: '0123456789abcdef...' },
                 { key: 'audiobookshelfToken', label: 'Audiobookshelf API Token', placeholder: 'Your Audiobookshelf Bearer token' },
                 { key: 'n8nApiKey', label: 'n8n Public API Key (X-N8N-API-KEY)', placeholder: 'Your n8n API key' },
+                { key: 'discordBotToken', label: 'Discord Bot Token (optional — for native Discord Bot channel widget)', placeholder: 'Your Discord Bot token' },
+                { key: 'discordWebhookUrl', label: 'Discord Webhook URL (optional — for Socials quick-post)', placeholder: 'https://discord.com/api/webhooks/...' },
+                { key: 'diceDiscordWebhookUrl', label: 'D&D Dice Discord Webhook URL (optional — for posting dice rolls)', placeholder: 'https://discord.com/api/webhooks/...' },
               ] as const
             ).map((entry) => (
               <div key={entry.key} className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>

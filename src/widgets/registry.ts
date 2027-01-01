@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Activity,
   AtSign,
   BookOpen,
   Bot,
@@ -7,13 +8,18 @@ import {
   CheckSquare,
   Clock,
   CloudSun,
+  Cpu,
+  Dices,
   GitBranch,
   Globe,
   Headphones,
+  MessageSquare,
+  Music,
   Rss,
   Search,
   Send,
   StickyNote,
+  Timer,
   Workflow,
 } from 'lucide-react';
 import type {
@@ -26,15 +32,21 @@ import { AiChatWidget, AiChatWidgetSettings } from './AiChatWidget';
 import { AudiobookshelfWidget, AudiobookshelfWidgetSettings } from './AudiobookshelfWidget';
 import { CalendarWidget, CalendarWidgetSettings } from './CalendarWidget';
 import { ClockWidget, ClockWidgetSettings } from './ClockWidget';
+import { DiceWidget, DiceWidgetSettings } from './DiceWidget';
+import { FocusTimerWidget, FocusTimerWidgetSettings } from './FocusTimerWidget';
 import { GitHubWidget, GitHubWidgetSettings } from './GitHubWidget';
 import { GoogleSearchWidget, GoogleSearchWidgetSettings } from './GoogleSearchWidget';
+import { MusicWidget, MusicWidgetSettings } from './MusicWidget';
 import { N8nWidget, N8nWidgetSettings } from './N8nWidget';
 import { NotesWidget, NotesWidgetSettings } from './NotesWidget';
 import { ObsidianWidget, ObsidianWidgetSettings } from './ObsidianWidget';
 import { RssWidget, RssWidgetSettings } from './RssWidget';
+import { SocialsWidget, SocialsWidgetSettings } from './SocialsWidget';
+import { SysMonWidget, SysMonWidgetSettings } from './SysMonWidget';
 import { TasksWidget, TasksWidgetSettings } from './TasksWidget';
 import { TelegramWidget, TelegramWidgetSettings } from './TelegramWidget';
 import { TwitterWidget, TwitterWidgetSettings } from './TwitterWidget';
+import { UptimeWidget, UptimeWidgetSettings } from './UptimeWidget';
 import { WeatherWidget, WeatherWidgetSettings } from './WeatherWidget';
 import { WhoisWidget, WhoisWidgetSettings } from './WhoisWidget';
 
@@ -59,7 +71,7 @@ export interface WidgetDefinition {
   type: WidgetType;
   name: string;
   description: string;
-  category: 'Essentials' | 'Productivity' | 'Developer' | 'Social' | 'AI';
+  category: 'Essentials' | 'Productivity' | 'Developer' | 'Social' | 'Media & Fun' | 'AI';
   icon: React.ComponentType<{ size?: number; style?: React.CSSProperties }>;
   defaultSize: { w: number; h: number };
   minSize: { w: number; h: number };
@@ -334,6 +346,115 @@ export const WIDGET_DEFINITIONS: WidgetDefinition[] = [
     }),
     component: N8nWidget,
     settingsComponent: N8nWidgetSettings,
+  },
+  {
+    type: 'socials',
+    name: 'Socials & Chat Hub',
+    description: 'Send & receive messages in Discord, WhatsApp, Telegram Web, Messenger, Slack, or Bluesky — plus native Discord Bot & Webhook support.',
+    category: 'Social',
+    icon: MessageSquare,
+    defaultSize: { w: 4, h: 5 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      mode: 'embedded',
+      activeApp: 'discord-web',
+      customUrl: '',
+      discordChannelId: '',
+      discordChannelName: '',
+      webhookUsername: 'Lifeboard',
+      refreshSeconds: 20,
+    }),
+    component: SocialsWidget,
+    settingsComponent: SocialsWidgetSettings,
+  },
+  {
+    type: 'music',
+    name: 'Music Player Hub',
+    description: 'Switch seamlessly between YouTube Music, Spotify, Apple Music, SoundCloud, or a self-hosted music web player.',
+    category: 'Media & Fun',
+    icon: Music,
+    defaultSize: { w: 4, h: 5 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      activeService: 'youtube-music',
+      customUrl: '',
+    }),
+    component: MusicWidget,
+    settingsComponent: MusicWidgetSettings,
+  },
+  {
+    type: 'dice',
+    name: 'D&D Dice Roller',
+    description: 'Polyhedral dice (d4–d100), Advantage/Disadvantage, 4d6kh3 formulas, saved macros, roll log, and optional Discord webhook posting.',
+    category: 'Media & Fun',
+    icon: Dices,
+    defaultSize: { w: 4, h: 4 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      characterName: '',
+      autoPostDiscord: false,
+      macros: [
+        { id: 'm-atk', label: 'Attack', formula: '1d20+5' },
+        { id: 'm-init', label: 'Initiative', formula: '1d20+2' },
+        { id: 'm-stat', label: 'Ability Stat', formula: '4d6kh3' },
+        { id: 'm-fire', label: 'Fireball', formula: '8d6' },
+      ],
+    }),
+    component: DiceWidget,
+    settingsComponent: DiceWidgetSettings,
+  },
+  {
+    type: 'focus',
+    name: 'Focus Timer',
+    description: 'Pomodoro focus & break countdown ring with completion chime, desktop notifications, and daily focus tracking.',
+    category: 'Productivity',
+    icon: Timer,
+    defaultSize: { w: 3, h: 4 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      focusMinutes: 25,
+      shortBreakMinutes: 5,
+      longBreakMinutes: 15,
+      longBreakInterval: 4,
+      enableSound: true,
+      enableNotifications: true,
+      sessionsCompletedToday: 0,
+      focusMinutesToday: 0,
+      lastSessionDate: '',
+    }),
+    component: FocusTimerWidget,
+    settingsComponent: FocusTimerWidgetSettings,
+  },
+  {
+    type: 'sysmon',
+    name: 'PC Monitor',
+    description: 'Live CPU usage, RAM consumption, disk capacity bars, system uptime, and local LAN IP on Windows & Linux.',
+    category: 'Developer',
+    icon: Cpu,
+    defaultSize: { w: 4, h: 3 },
+    minSize: { w: 3, h: 2 },
+    defaultConfig: () => ({
+      refreshSeconds: 3,
+      showDisks: true,
+      showNetwork: true,
+    }),
+    component: SysMonWidget,
+    settingsComponent: SysMonWidgetSettings,
+  },
+  {
+    type: 'uptime',
+    name: 'Uptime Monitor',
+    description: 'Live HTTP health checks, latency tracking, and history sparklines for your websites and self-hosted services.',
+    category: 'Developer',
+    icon: Activity,
+    defaultSize: { w: 4, h: 3 },
+    minSize: { w: 3, h: 2 },
+    defaultConfig: () => ({
+      targets: [],
+      refreshSeconds: 60,
+    }),
+    component: UptimeWidget,
+    settingsComponent: UptimeWidgetSettings,
   },
 ];
 

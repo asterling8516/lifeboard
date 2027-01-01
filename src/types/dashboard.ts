@@ -13,7 +13,13 @@ export type WidgetType =
   | 'search'
   | 'rss'
   | 'audiobookshelf'
-  | 'n8n';
+  | 'n8n'
+  | 'dice'
+  | 'focus'
+  | 'socials'
+  | 'music'
+  | 'sysmon'
+  | 'uptime';
 
 export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
 
@@ -171,6 +177,74 @@ export interface N8nWidgetConfig {
   defaultTab: 'executions' | 'workflows';
 }
 
+export interface DiceMacro {
+  id: string;
+  label: string;
+  formula: string;
+}
+
+export interface DiceWidgetConfig {
+  characterName: string;
+  autoPostDiscord: boolean;
+  macros: DiceMacro[];
+}
+
+export interface FocusTimerWidgetConfig {
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
+  longBreakInterval: number;
+  enableSound: boolean;
+  enableNotifications: boolean;
+  sessionsCompletedToday: number;
+  focusMinutesToday: number;
+  lastSessionDate: string;
+}
+
+export type SocialAppPresetId =
+  | 'discord-web'
+  | 'whatsapp'
+  | 'telegram-web'
+  | 'messenger'
+  | 'slack'
+  | 'bluesky'
+  | 'custom';
+
+export interface SocialsWidgetConfig {
+  mode: 'embedded' | 'discord-bot' | 'discord-webhook';
+  activeApp: SocialAppPresetId;
+  customUrl: string;
+  discordChannelId: string;
+  discordChannelName: string;
+  webhookUsername: string;
+  refreshSeconds: number;
+}
+
+export type MusicServiceId = 'spotify' | 'apple-music' | 'youtube-music' | 'soundcloud' | 'custom';
+
+export interface MusicWidgetConfig {
+  activeService: MusicServiceId;
+  customUrl: string;
+}
+
+export interface SysMonWidgetConfig {
+  refreshSeconds: number;
+  showDisks: boolean;
+  showNetwork: boolean;
+}
+
+export interface UptimeTargetConfig {
+  id: string;
+  name: string;
+  url: string;
+  expectedStatus?: number;
+}
+
+export interface UptimeWidgetConfig {
+  targets: UptimeTargetConfig[];
+  refreshSeconds: number;
+}
+
 export type AnyWidgetConfig =
   | ClockWidgetConfig
   | WeatherWidgetConfig
@@ -186,7 +260,13 @@ export type AnyWidgetConfig =
   | GoogleSearchWidgetConfig
   | RssWidgetConfig
   | AudiobookshelfWidgetConfig
-  | N8nWidgetConfig;
+  | N8nWidgetConfig
+  | DiceWidgetConfig
+  | FocusTimerWidgetConfig
+  | SocialsWidgetConfig
+  | MusicWidgetConfig
+  | SysMonWidgetConfig
+  | UptimeWidgetConfig;
 
 export interface WidgetInstance {
   id: string;
@@ -196,6 +276,7 @@ export interface WidgetInstance {
   y: number; // 0-indexed row
   w: number; // span columns (1..12)
   h: number; // span rows (1..12)
+  hidden?: boolean;
   hideHeader?: boolean;
   customAccent?: string;
   config: AnyWidgetConfig;
@@ -539,6 +620,62 @@ export interface N8nDashboardResponse {
   };
 }
 
+export interface DiscordChannelMessage {
+  id: string;
+  author: string;
+  authorUsername: string;
+  isBot: boolean;
+  content: string;
+  timestamp: string;
+}
+
+export interface DiscordMessagesResponse {
+  fetchedAt: string;
+  channelId: string;
+  messages: DiscordChannelMessage[];
+  missingToken?: boolean;
+}
+
+export interface DiskUsageInfo {
+  mount: string;
+  usedGb: number;
+  totalGb: number;
+  percent: number;
+}
+
+export interface SystemMetricsSnapshot {
+  sampledAt: string;
+  hostname: string;
+  platform: string;
+  osRelease: string;
+  arch: string;
+  cpuModel: string;
+  cpuCores: number;
+  cpuPercent: number;
+  memUsedGb: number;
+  memTotalGb: number;
+  memPercent: number;
+  uptimeSeconds: number;
+  localIp: string;
+  disks: DiskUsageInfo[];
+}
+
+export interface UptimeCheckResult {
+  id: string;
+  name: string;
+  url: string;
+  status: 'up' | 'degraded' | 'down';
+  httpStatus?: number;
+  latencyMs: number;
+  checkedAt: string;
+  error?: string;
+}
+
+export interface UptimeBatchResponse {
+  checkedAt: string;
+  results: UptimeCheckResult[];
+}
+
 export interface AppStateSummaryForAi {
   activePageName: string;
   pages: Array<{ id: string; name: string; widgetCount: number }>;
@@ -729,6 +866,31 @@ export interface LifeboardBridge {
     chatIdFilter?: string;
     maxItems?: number;
   }) => Promise<TelegramFeedResponse>;
+  sendTelegramMessage: (params: {
+    chatId: string;
+    text: string;
+  }) => Promise<{ ok: boolean }>;
+
+  // Discord Bot & Webhook
+  fetchDiscordMessages: (params: {
+    channelId: string;
+    limit?: number;
+  }) => Promise<DiscordMessagesResponse>;
+  sendDiscordMessage: (params: {
+    channelId: string;
+    content: string;
+  }) => Promise<{ ok: boolean; id?: string }>;
+  postDiscordWebhook: (params: {
+    webhookUrl?: string;
+    secretKey?: string;
+    username?: string;
+    content?: string;
+    embed?: { title: string; description: string; color?: number; footer?: string };
+  }) => Promise<{ ok: boolean }>;
+
+  // PC Monitor & Uptime Monitor
+  getSystemMetrics: () => Promise<SystemMetricsSnapshot>;
+  checkUptimeTargets: (targets: UptimeTargetConfig[]) => Promise<UptimeBatchResponse>;
 
   // Window, Always-On-Top & Collapsible Edge Dock controls
   getWindowState: () => Promise<DockRuntimeState>;

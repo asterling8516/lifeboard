@@ -16,7 +16,10 @@ export type SecretKey =
   | 'n8nApiKey'
   | 'syncPassphrase'
   | 'syncGistToken'
-  | 'syncWebdavPassword';
+  | 'syncWebdavPassword'
+  | 'discordBotToken'
+  | 'discordWebhookUrl'
+  | 'diceDiscordWebhookUrl';
 
 interface StoredSecretsFile {
   encrypted: boolean;

@@ -73,18 +73,23 @@ export const DockShell: React.FC<DockShellProps> = ({
     return () => window.clearInterval(t);
   }, []);
 
+  const activeWidgets = useMemo(
+    () => activePage.widgets.filter((w) => !w.hidden),
+    [activePage.widgets]
+  );
+
   // Reset focused widget if page changes and widget isn't on the new page
   useEffect(() => {
-    if (focusedWidgetId && !activePage.widgets.some((w) => w.id === focusedWidgetId)) {
+    if (focusedWidgetId && !activeWidgets.some((w) => w.id === focusedWidgetId)) {
       setFocusedWidgetId(null);
     }
-  }, [activePage.widgets, focusedWidgetId]);
+  }, [activeWidgets, focusedWidgetId]);
 
   const timeHh = String(now.getHours() % 12 || 12).padStart(2, '0');
   const timeMm = String(now.getMinutes()).padStart(2, '0');
 
   const visibleWidgets = useMemo(() => {
-    let list = activePage.widgets;
+    let list = activeWidgets;
     if (focusedWidgetId) {
       list = list.filter((w) => w.id === focusedWidgetId);
     } else if (searchQuery.trim()) {
@@ -95,7 +100,7 @@ export const DockShell: React.FC<DockShellProps> = ({
       );
     }
     return list;
-  }, [activePage.widgets, focusedWidgetId, searchQuery]);
+  }, [activeWidgets, focusedWidgetId, searchQuery]);
 
   const isExpanded = dockState.expanded;
   const isLeft = dockState.dockEdge === 'left';
@@ -135,7 +140,7 @@ export const DockShell: React.FC<DockShellProps> = ({
           <LayoutGrid size={17} />
         </button>
 
-        {activePage.widgets.map((widget) => {
+        {activeWidgets.map((widget) => {
           const def = getWidgetDefinition(widget.type);
           const Icon = def.icon;
           const active = focusedWidgetId === widget.id;

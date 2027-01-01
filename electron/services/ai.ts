@@ -86,7 +86,7 @@ function buildSystemPrompt(req: AiChatRequest): string {
       `Active widgets on this page: ${s.activeWidgets.map((w) => `${w.title} [id=${w.id}, type=${w.type}]`).join('; ') || 'None'}`,
       `Appearance: preset=${s.themePresetId}, mode=${s.colorMode}, accent=${s.accentColor}`,
       `Window: mode=${s.windowMode}, alwaysOnTop=${s.alwaysOnTop}, dockEdge=${s.dockEdge}`,
-      'Available widget types: clock, weather, calendar, github, tasks, search, obsidian, whois, twitter, telegram, rss, audiobookshelf, n8n, notes, ai-chat',
+      'Available widget types: clock, weather, calendar, github, tasks, search, obsidian, whois, twitter, telegram, rss, audiobookshelf, n8n, socials, music, dice, focus, sysmon, uptime, notes, ai-chat',
       'Available theme presets: midnight-obsidian, aurora-borealis, cyber-dusk, solar-warmth, nordic-slate, daylight-frost',
       '=== END APP STATE ==='
     );
@@ -120,7 +120,7 @@ function buildSystemPrompt(req: AiChatRequest): string {
         '- {"action":"complete_task","taskId":"optional","matchText":"substring of task title","done":true|false,"widgetId":"optional"}',
         '- {"action":"remove_task","taskId":"optional","matchText":"substring of task title","widgetId":"optional"}',
         '- {"action":"clear_completed_tasks","widgetId":"optional"}',
-        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|rss|audiobookshelf|n8n|notes|ai-chat","title":"optional"}',
+        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|rss|audiobookshelf|n8n|socials|music|dice|focus|sysmon|uptime|notes|ai-chat","title":"optional"}',
         '- {"action":"remove_widget","widgetId":"optional","titleMatch":"optional"}',
         '- {"action":"add_page","name":"Page Name"}',
         '- {"action":"switch_page","name":"Page Name"}',

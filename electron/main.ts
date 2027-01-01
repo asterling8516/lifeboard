@@ -13,6 +13,11 @@ import { extname, join } from 'node:path';
 import { sendAiChat, listOllamaModels, type AiChatRequest } from './services/ai';
 import { fetchAudiobookshelf } from './services/audiobookshelf';
 import { fetchAllCalendars, type CalendarSourceConfig } from './services/calendar';
+import {
+  fetchDiscordChannelMessages,
+  postDiscordWebhook,
+  sendDiscordChannelMessage,
+} from './services/discord';
 import { fetchGitHubTracker, fetchUserRepos } from './services/github';
 import { fetchN8nDashboard, toggleN8nWorkflow } from './services/n8n';
 import {
@@ -32,8 +37,10 @@ import {
   stopFolderSyncWatcher,
   type SyncSettingsConfig,
 } from './services/sync';
-import { fetchTelegramFeed } from './services/telegram';
+import { getSystemMetrics } from './services/sysmon';
+import { fetchTelegramFeed, sendTelegramBotMessage } from './services/telegram';
 import { fetchTwitterFeed } from './services/twitter';
+import { checkUptimeTargets, type UptimeTargetConfig } from './services/uptime';
 import {
   checkForUpdates,
   downloadUpdate,
@@ -318,7 +325,16 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      webviewTag: true,
     },
+  });
+
+  // Harden embedded <webview> widgets (Socials & Music players) so guests never get Node access
+  mainWindow.webContents.on('will-attach-webview', (_ev, webPreferences) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
   });
 
   applyAlwaysOnTop(winSettings.alwaysOnTop);
@@ -535,6 +551,41 @@ function registerIpcHandlers(): void {
         maxItems?: number;
       }
     ) => fetchTelegramFeed(params)
+  );
+  ipcMain.handle(
+    'telegram:send',
+    (_ev, params: { chatId: string; text: string }) => sendTelegramBotMessage(params)
+  );
+
+  // Discord Bot & Webhook
+  ipcMain.handle(
+    'discord:messages',
+    (_ev, params: { channelId: string; limit?: number }) =>
+      fetchDiscordChannelMessages(params)
+  );
+  ipcMain.handle(
+    'discord:send',
+    (_ev, params: { channelId: string; content: string }) =>
+      sendDiscordChannelMessage(params)
+  );
+  ipcMain.handle(
+    'discord:webhook',
+    (
+      _ev,
+      params: {
+        webhookUrl?: string;
+        secretKey?: string;
+        username?: string;
+        content?: string;
+        embed?: { title: string; description: string; color?: number; footer?: string };
+      }
+    ) => postDiscordWebhook(params)
+  );
+
+  // System / PC Monitor & Uptime Monitor
+  ipcMain.handle('sysmon:metrics', () => getSystemMetrics());
+  ipcMain.handle('uptime:check', (_ev, targets: UptimeTargetConfig[]) =>
+    checkUptimeTargets(targets)
   );
 
   // Obsidian Local Vault

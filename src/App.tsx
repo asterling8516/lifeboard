@@ -941,7 +941,7 @@ function DashboardAppInner(): React.ReactElement {
               </div>
             ) : null}
 
-            {activePage.widgets.length === 0 ? (
+            {activePage.widgets.filter((w) => !w.hidden).length === 0 ? (
               <div
                 className="item-card"
                 style={{
@@ -957,17 +957,17 @@ function DashboardAppInner(): React.ReactElement {
               >
                 <Sparkles size={28} style={{ color: 'var(--accent)' }} />
                 <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
-                  "{activePage.name}" is a blank canvas
+                  "{activePage.name}" has no visible widgets
                 </h2>
                 <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
-                  Add widgets for date & time, weather, calendars, GitHub repos, AI chat, or quick notes.
+                  Add new widgets or turn hidden widgets back on from the Widgets Manager.
                 </p>
                 <button
                   type="button"
                   className="btn btn-primary"
                   onClick={() => setCatalogOpen(true)}
                 >
-                  <Plus size={15} /> Add Your First Widget
+                  <Plus size={15} /> Manage or Add Widgets
                 </button>
               </div>
             ) : (
@@ -982,6 +982,7 @@ function DashboardAppInner(): React.ReactElement {
                 onUpdateWidgetConfig={handleUpdateWidgetConfig}
                 onOpenWidgetSettings={(id) => setSettingsWidgetId(id)}
                 onDuplicateWidget={handleDuplicateWidget}
+                onHideWidget={(id) => handleUpdateWidget(id, { hidden: true })}
                 onRemoveWidget={handleRemoveWidget}
               />
             )}
@@ -992,7 +993,11 @@ function DashboardAppInner(): React.ReactElement {
       <WidgetCatalogModal
         open={catalogOpen}
         onClose={() => setCatalogOpen(false)}
+        pageWidgets={activePage.widgets}
         onAddWidget={handleAddWidget}
+        onToggleWidgetHidden={(id, hidden) => handleUpdateWidget(id, { hidden })}
+        onOpenWidgetSettings={(id) => setSettingsWidgetId(id)}
+        onRemoveWidget={handleRemoveWidget}
       />
 
       <CustomizeModal

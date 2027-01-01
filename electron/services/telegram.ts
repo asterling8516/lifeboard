@@ -295,3 +295,28 @@ export async function fetchTelegramFeed(params: {
     errors,
   };
 }
+
+export async function sendTelegramBotMessage(params: {
+  chatId: string;
+  text: string;
+}): Promise<{ ok: boolean }> {
+  const token = getSecret('telegramBotToken');
+  if (!token) throw new Error('Telegram Bot Token is missing.');
+  const chatId = params.chatId.trim();
+  const text = params.text.trim();
+  if (!chatId || !text) throw new Error('Chat ID and message text are required.');
+
+  const res = await fetch(
+    `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text }),
+    }
+  );
+  const json = (await res.json()) as { ok: boolean; description?: string };
+  if (!res.ok || !json.ok) {
+    throw new Error(json.description || `Telegram send failed (${res.status})`);
+  }
+  return { ok: true };
+}
