@@ -17,7 +17,13 @@ import {
   type AiChatRequest,
   type AiProvider,
 } from './services/ai';
-import { fetchAudiobookshelf } from './services/audiobookshelf';
+import {
+  fetchAbsPodcastEpisodes,
+  fetchAudiobookshelf,
+  startAbsPlayback,
+  stopAbsAudioProxy,
+  syncAbsProgress,
+} from './services/audiobookshelf';
 import { fetchAllCalendars, type CalendarSourceConfig } from './services/calendar';
 import {
   fetchDiscordChannelMessages,
@@ -740,6 +746,30 @@ function registerIpcHandlers(): void {
     'abs:fetch',
     (_ev, params: { serverUrl: string; limit?: number }) => fetchAudiobookshelf(params)
   );
+  ipcMain.handle(
+    'abs:episodes',
+    (_ev, params: { serverUrl: string; libraryItemId: string }) =>
+      fetchAbsPodcastEpisodes(params)
+  );
+  ipcMain.handle(
+    'abs:play',
+    (_ev, params: { serverUrl: string; libraryItemId: string; episodeId?: string }) =>
+      startAbsPlayback(params)
+  );
+  ipcMain.handle(
+    'abs:syncProgress',
+    (
+      _ev,
+      params: {
+        serverUrl: string;
+        libraryItemId: string;
+        episodeId?: string;
+        currentTime: number;
+        duration: number;
+        isFinished?: boolean;
+      }
+    ) => syncAbsProgress(params)
+  );
 
   // n8n
   ipcMain.handle(
@@ -852,6 +882,7 @@ app.on('will-quit', () => {
   stopHoverPoller();
   stopUpdater();
   stopFolderSyncWatcher();
+  stopAbsAudioProxy();
 });
 
 app.on('window-all-closed', () => {

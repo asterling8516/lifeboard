@@ -289,6 +289,15 @@ const browserFallback: LifeboardBridge = {
       stats: { todaySec: 0, totalSec: 0 },
     };
   },
+  async fetchAbsPodcastEpisodes() {
+    throw new Error('Audiobookshelf requires the Electron desktop app.');
+  },
+  async startAbsPlayback() {
+    throw new Error('Audiobookshelf playback requires the Electron desktop app.');
+  },
+  async syncAbsProgress() {
+    return { ok: false };
+  },
   async fetchN8nDashboard() {
     return {
       fetchedAt: new Date().toISOString(),

@@ -141,6 +141,18 @@ const api = {
     ipcRenderer.invoke('rss:fetch', params),
   fetchAudiobookshelf: (params: { serverUrl: string; limit?: number }) =>
     ipcRenderer.invoke('abs:fetch', params),
+  fetchAbsPodcastEpisodes: (params: { serverUrl: string; libraryItemId: string }) =>
+    ipcRenderer.invoke('abs:episodes', params),
+  startAbsPlayback: (params: { serverUrl: string; libraryItemId: string; episodeId?: string }) =>
+    ipcRenderer.invoke('abs:play', params),
+  syncAbsProgress: (params: {
+    serverUrl: string;
+    libraryItemId: string;
+    episodeId?: string;
+    currentTime: number;
+    duration: number;
+    isFinished?: boolean;
+  }) => ipcRenderer.invoke('abs:syncProgress', params),
   fetchN8nDashboard: (params: { serverUrl: string; limit?: number; statusFilter?: string }) =>
     ipcRenderer.invoke('n8n:fetch', params),
   toggleN8nWorkflow: (params: { serverUrl: string; workflowId: string; active: boolean }) =>

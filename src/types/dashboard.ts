@@ -616,7 +616,9 @@ export interface RssFetchResponse {
 
 export interface AbsItemSummary {
   id: string;
+  episodeId?: string;
   title: string;
+  seriesTitle?: string;
   author: string;
   mediaType: string;
   durationSec: number;
@@ -625,8 +627,42 @@ export interface AbsItemSummary {
   isFinished: boolean;
   lastUpdate?: string;
   addedAt?: string;
+  publishedAt?: string;
   coverDataUrl?: string;
   webUrl: string;
+}
+
+export interface AbsEpisodeItem {
+  id: string;
+  libraryItemId: string;
+  title: string;
+  season?: string;
+  episode?: string;
+  publishedAt?: string;
+  durationSec: number;
+  currentTimeSec: number;
+  progress: number;
+  isFinished: boolean;
+}
+
+export interface AbsPlaybackTrack {
+  index: number;
+  title: string;
+  startOffset: number;
+  duration: number;
+  proxyUrl: string;
+}
+
+export interface AbsPlaybackSession {
+  sessionId: string;
+  libraryItemId: string;
+  episodeId?: string;
+  title: string;
+  subtitle: string;
+  currentTime: number;
+  duration: number;
+  coverDataUrl?: string;
+  tracks: AbsPlaybackTrack[];
 }
 
 export interface AbsDashboardResponse {
@@ -1053,6 +1089,23 @@ export interface LifeboardBridge {
     serverUrl: string;
     limit?: number;
   }) => Promise<AbsDashboardResponse>;
+  fetchAbsPodcastEpisodes: (params: {
+    serverUrl: string;
+    libraryItemId: string;
+  }) => Promise<{ title: string; author: string; episodes: AbsEpisodeItem[] }>;
+  startAbsPlayback: (params: {
+    serverUrl: string;
+    libraryItemId: string;
+    episodeId?: string;
+  }) => Promise<AbsPlaybackSession>;
+  syncAbsProgress: (params: {
+    serverUrl: string;
+    libraryItemId: string;
+    episodeId?: string;
+    currentTime: number;
+    duration: number;
+    isFinished?: boolean;
+  }) => Promise<{ ok: boolean }>;
   fetchN8nDashboard: (params: {
     serverUrl: string;
     limit?: number;
