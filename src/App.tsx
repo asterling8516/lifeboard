@@ -24,6 +24,7 @@ import type {
   LifeboardAiAction,
   ObsidianWidgetConfig,
   ParticleShape,
+  PetWidgetConfig,
   SyncSettingsConfig,
   SyncStatusResult,
   TaskItem,
@@ -261,6 +262,32 @@ function normalizeArrayEntry(
       path: p,
       quickNoteFolder: typeof obj.quickNoteFolder === 'string' ? obj.quickNoteFolder : '',
       dailyNotesFolder: typeof obj.dailyNotesFolder === 'string' ? obj.dailyNotesFolder : '',
+    };
+  }
+
+  if (field === 'foods' && widgetType === 'pet') {
+    const clamp = (v: unknown, def: number, min: number, max: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : def;
+    return {
+      id: obj.id,
+      name: String(obj.name ?? 'Treat').trim() || 'Treat',
+      emoji: String(obj.emoji ?? '🍓').trim().slice(0, 6) || '🍓',
+      hungerRestore: clamp(obj.hungerRestore, 25, 8, 60),
+      happinessBoost: clamp(obj.happinessBoost, 14, 0, 40),
+      energyBoost: clamp(obj.energyBoost, 5, -10, 35),
+      favorite: Boolean(obj.favorite),
+    };
+  }
+
+  if (field === 'toys' && widgetType === 'pet') {
+    const clamp = (v: unknown, def: number, min: number, max: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : def;
+    return {
+      id: obj.id,
+      name: String(obj.name ?? 'Toy').trim() || 'Toy',
+      emoji: String(obj.emoji ?? '⭐').trim().slice(0, 6) || '⭐',
+      happinessBoost: clamp(obj.happinessBoost, 24, 8, 45),
+      energyCost: clamp(obj.energyCost, 12, 4, 30),
     };
   }
 
@@ -1204,6 +1231,13 @@ function DashboardAppInner(): React.ReactElement {
                 }
               }
 
+              if (target.type === 'pet') {
+                updatedCfg.lastAiActionAt = new Date().toISOString();
+                if (!updatedCfg.lastAiMessage) {
+                  updatedCfg.lastAiMessage = `Ooh, love the new look & treats!`;
+                }
+              }
+
               target.config = updatedCfg as unknown as WidgetInstance['config'];
               if (summaryParts.length > 0) {
                 changes.push(...summaryParts);
@@ -1629,6 +1663,96 @@ function DashboardAppInner(): React.ReactElement {
               ok: true,
               summary: `Updated window (${working.window.mode} mode${working.window.alwaysOnTop ? ', always on top' : ''}${working.window.minimizeToDock ? ', minimize to dock' : ''})`,
             });
+          } else if (act.action === 'interact_pet') {
+            const page = getActivePageObj();
+            const idStr = typeof act.widgetId === 'string' ? act.widgetId.trim() : '';
+            const petWidget =
+              (idStr ? page.widgets.find((w) => w.id === idStr && w.type === 'pet') : undefined) ??
+              page.widgets.find((w) => w.type === 'pet') ??
+              working.pages.flatMap((p) => p.widgets).find((w) => w.type === 'pet');
+            if (!petWidget) {
+              logs.push({
+                action: act.action,
+                ok: false,
+                summary: 'No Virtual Pet widget found yet. Add a pet widget first.',
+              });
+              continue;
+            }
+            const pCfg = petWidget.config as PetWidgetConfig;
+            const cmd = String(act.command ?? 'pet').toLowerCase();
+            const clamp100 = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+            const customMsg = typeof act.message === 'string' ? act.message.trim() : '';
+            const addXp = (amt: number) => {
+              let lv = pCfg.level || 1;
+              let xp = (pCfg.xp || 0) + amt;
+              while (xp >= Math.max(40, lv * 50)) {
+                xp -= Math.max(40, lv * 50);
+                lv += 1;
+              }
+              pCfg.level = lv;
+              pCfg.xp = xp;
+            };
+
+            let summaryText = `Interacted with ${pCfg.name}`;
+            if (cmd === 'feed') {
+              const foodQuery = typeof act.foodName === 'string' ? act.foodName.trim().toLowerCase() : '';
+              const foods = pCfg.foods ?? [];
+              const chosen =
+                (foodQuery ? foods.find((f) => f.name.toLowerCase().includes(foodQuery)) : undefined) ??
+                foods.find((f) => f.favorite) ??
+                foods[0];
+              const restore = chosen ? chosen.hungerRestore : 25;
+              const joy = chosen ? chosen.happinessBoost : 12;
+              const eng = chosen ? (chosen.energyBoost ?? 5) : 5;
+              pCfg.isSleeping = false;
+              pCfg.hunger = clamp100(pCfg.hunger + restore);
+              pCfg.happiness = clamp100(pCfg.happiness + joy);
+              pCfg.energy = clamp100(pCfg.energy + eng);
+              addXp(12);
+              pCfg.lastAiMessage =
+                customMsg || (chosen ? `*nom nom* ${chosen.emoji} ${chosen.name}!` : '*nom nom* Yummy!');
+              summaryText = `Fed ${pCfg.name}${chosen ? ` ${chosen.emoji} ${chosen.name}` : ''}`;
+            } else if (cmd === 'play') {
+              const toyQuery = typeof act.toyName === 'string' ? act.toyName.trim().toLowerCase() : '';
+              const toys = pCfg.toys ?? [];
+              const chosen =
+                (toyQuery ? toys.find((t) => t.name.toLowerCase().includes(toyQuery)) : undefined) ??
+                toys[0];
+              pCfg.isSleeping = false;
+              pCfg.happiness = clamp100(pCfg.happiness + (chosen ? chosen.happinessBoost : 20));
+              pCfg.energy = clamp100(pCfg.energy - (chosen ? chosen.energyCost : 10));
+              addXp(14);
+              pCfg.lastAiMessage =
+                customMsg || (chosen ? `Playing with ${chosen.emoji} ${chosen.name}!` : 'Wheee!');
+              summaryText = `Played with ${pCfg.name}${chosen ? ` (${chosen.emoji} ${chosen.name})` : ''}`;
+            } else if (cmd === 'sleep') {
+              pCfg.isSleeping = true;
+              pCfg.lastAiMessage = customMsg || 'Goodnight... Zzz';
+              summaryText = `Tucked ${pCfg.name} in for a nap`;
+            } else if (cmd === 'wake') {
+              pCfg.isSleeping = false;
+              pCfg.lastAiMessage = customMsg || 'Good morning! Ready to play!';
+              summaryText = `Woke up ${pCfg.name}`;
+            } else if (cmd === 'clean') {
+              pCfg.cleanliness = 100;
+              pCfg.poopCount = 0;
+              pCfg.happiness = clamp100(pCfg.happiness + 6);
+              addXp(8);
+              pCfg.lastAiMessage = customMsg || 'All sparkling clean!';
+              summaryText = `Cleaned ${pCfg.name}'s habitat`;
+            } else if (cmd === 'say') {
+              pCfg.lastAiMessage = customMsg || '*happy wiggle*';
+              summaryText = `${pCfg.name} said "${pCfg.lastAiMessage}"`;
+            } else {
+              pCfg.happiness = clamp100(pCfg.happiness + 10);
+              addXp(6);
+              pCfg.lastAiMessage = customMsg || '*happy purr & wiggle*';
+              summaryText = `Petted ${pCfg.name}`;
+            }
+
+            pCfg.lastTickAt = new Date().toISOString();
+            pCfg.lastAiActionAt = new Date().toISOString();
+            logs.push({ action: act.action, ok: true, summary: summaryText });
           } else if (act.action === 'create_obsidian_note' || act.action === 'append_obsidian_daily') {
             const obsWidget = working.pages
               .flatMap((p) => p.widgets)

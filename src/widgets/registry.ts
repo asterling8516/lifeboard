@@ -13,6 +13,7 @@ import {
   GitBranch,
   Globe,
   Headphones,
+  Heart,
   MessageSquare,
   Music,
   Rss,
@@ -41,6 +42,7 @@ import { MusicWidget, MusicWidgetSettings } from './MusicWidget';
 import { N8nWidget, N8nWidgetSettings } from './N8nWidget';
 import { NotesWidget, NotesWidgetSettings } from './NotesWidget';
 import { ObsidianWidget, ObsidianWidgetSettings } from './ObsidianWidget';
+import { PetWidget, PetWidgetSettings } from './PetWidget';
 import { RssWidget, RssWidgetSettings } from './RssWidget';
 import { ServerMonitorWidget, ServerMonitorWidgetSettings } from './ServerMonitorWidget';
 import { SocialsWidget, SocialsWidgetSettings } from './SocialsWidget';
@@ -474,6 +476,53 @@ export const WIDGET_DEFINITIONS: WidgetDefinition[] = [
     }),
     component: ServerMonitorWidget,
     settingsComponent: ServerMonitorWidgetSettings,
+  },
+  {
+    type: 'pet',
+    name: 'Virtual Pet (Tamagotchi)',
+    description: '2D animated companion you can feed, play with, and co-design with Lifeboard AI — custom species, accessories, habitat, snacks & toys.',
+    category: 'Media & Fun',
+    icon: Heart,
+    defaultSize: { w: 4, h: 4 },
+    minSize: { w: 3, h: 3 },
+    defaultConfig: () => ({
+      name: 'Pip',
+      speciesLabel: 'Starlight Blob',
+      bodyStyle: 'blob',
+      primaryColor: '#818cf8',
+      secondaryColor: '#e0e7ff',
+      eyeColor: '#1e1b4b',
+      accessory: 'sprout',
+      backdrop: 'meadow',
+      personality: 'Playful, curious, and always ready for a snack',
+      customPhrases: [
+        'Hi friend! Ready to conquer today?',
+        'Ooh, got any snacks?',
+        '*happy wiggle*',
+        'Ask AI to invent me a new treat!',
+      ],
+      foods: [
+        { id: 'food-berry', name: 'Starberry', emoji: '🍓', hungerRestore: 24, happinessBoost: 12, energyBoost: 5, favorite: true },
+        { id: 'food-ramen', name: 'Cozy Ramen', emoji: '🍜', hungerRestore: 38, happinessBoost: 10, energyBoost: 10 },
+        { id: 'food-cookie', name: 'Moon Cookie', emoji: '🍪', hungerRestore: 16, happinessBoost: 18, energyBoost: 6 },
+      ],
+      toys: [
+        { id: 'toy-ball', name: 'Bouncy Star', emoji: '⭐', happinessBoost: 22, energyCost: 12 },
+        { id: 'toy-yarn', name: 'Glow Yarn', emoji: '🧶', happinessBoost: 26, energyCost: 14 },
+      ],
+      hunger: 84,
+      happiness: 88,
+      energy: 90,
+      cleanliness: 96,
+      level: 1,
+      xp: 15,
+      bornAt: new Date().toISOString(),
+      lastTickAt: new Date().toISOString(),
+      isSleeping: false,
+      poopCount: 0,
+    }),
+    component: PetWidget,
+    settingsComponent: PetWidgetSettings,
   },
 ];
 

@@ -20,7 +20,8 @@ export type WidgetType =
   | 'music'
   | 'sysmon'
   | 'uptime'
-  | 'servers';
+  | 'servers'
+  | 'pet';
 
 export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'ollama';
 
@@ -277,6 +278,86 @@ export interface ServerMonitorWidgetConfig {
   showProxmoxGuests: boolean;
 }
 
+export type PetBodyStyle =
+  | 'blob'
+  | 'cat'
+  | 'fox'
+  | 'dragon'
+  | 'axolotl'
+  | 'owl'
+  | 'ghost'
+  | 'robot'
+  | 'mushroom'
+  | 'frog'
+  | 'bunny'
+  | 'alien';
+
+export type PetAccessory =
+  | 'none'
+  | 'crown'
+  | 'wizard-hat'
+  | 'bow'
+  | 'headphones'
+  | 'halo'
+  | 'sunglasses'
+  | 'scarf'
+  | 'sprout'
+  | 'horns';
+
+export type PetBackdrop =
+  | 'meadow'
+  | 'starry-night'
+  | 'cozy-room'
+  | 'pixel-forest'
+  | 'sakura'
+  | 'cyber-grid'
+  | 'ocean';
+
+export interface PetFoodItem {
+  id: string;
+  name: string;
+  emoji: string;
+  hungerRestore: number;
+  happinessBoost: number;
+  energyBoost?: number;
+  favorite?: boolean;
+}
+
+export interface PetToyItem {
+  id: string;
+  name: string;
+  emoji: string;
+  happinessBoost: number;
+  energyCost: number;
+}
+
+export interface PetWidgetConfig {
+  name: string;
+  speciesLabel: string;
+  bodyStyle: PetBodyStyle;
+  primaryColor: string;
+  secondaryColor: string;
+  eyeColor: string;
+  accessory: PetAccessory;
+  backdrop: PetBackdrop;
+  personality: string;
+  customPhrases: string[];
+  foods: PetFoodItem[];
+  toys: PetToyItem[];
+  hunger: number;
+  happiness: number;
+  energy: number;
+  cleanliness: number;
+  level: number;
+  xp: number;
+  bornAt: string;
+  lastTickAt: string;
+  isSleeping: boolean;
+  poopCount: number;
+  lastAiMessage?: string;
+  lastAiActionAt?: string;
+}
+
 export type AnyWidgetConfig =
   | ClockWidgetConfig
   | WeatherWidgetConfig
@@ -299,7 +380,8 @@ export type AnyWidgetConfig =
   | MusicWidgetConfig
   | SysMonWidgetConfig
   | UptimeWidgetConfig
-  | ServerMonitorWidgetConfig;
+  | ServerMonitorWidgetConfig
+  | PetWidgetConfig;
 
 export interface WidgetInstance {
   id: string;
@@ -941,6 +1023,7 @@ export interface LifeboardAiAction {
     | 'switch_page'
     | 'set_theme'
     | 'set_window_mode'
+    | 'interact_pet'
     | 'create_obsidian_note'
     | 'append_obsidian_daily'
     | 'open_url'
