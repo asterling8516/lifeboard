@@ -10,7 +10,7 @@ import { WidgetCatalogModal } from './components/WidgetCatalogModal';
 import { WidgetSettingsModal } from './components/WidgetSettingsModal';
 import { bridge } from './services/bridge';
 import { AppActionBusProvider } from './state/actionBus';
-import { DashboardContextProvider } from './state/contextBus';
+import { DashboardContextProvider, useDashboardContextBus } from './state/contextBus';
 import { createDefaultConfig, THEME_PRESETS } from './state/defaults';
 import type {
   AiActionExecutionLog,
@@ -96,7 +96,7 @@ function summarizeWidgetConfigForAi(widget: WidgetInstance): Record<string, unkn
   const raw = (widget.config ?? {}) as unknown as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (k === 'icsData' || k === 'history') continue;
+    if (k === 'icsData' || k === 'history' || k === 'savedMessages') continue;
     if (typeof v === 'string') {
       out[k] = v.length > 180 ? `${v.slice(0, 180)}…` : v;
     } else if (Array.isArray(v)) {
@@ -384,6 +384,7 @@ function applyWidgetConfigMutation(
 }
 
 function DashboardAppInner(): React.ReactElement {
+  const { emitActivity } = useDashboardContextBus();
   const [config, setConfig] = useState<AppConfig>(() => createDefaultConfig());
   const [loaded, setLoaded] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -988,6 +989,7 @@ function DashboardAppInner(): React.ReactElement {
               addedBy: 'ai',
             };
             cfg.items = [newItem, ...(cfg.items ?? [])];
+            emitActivity({ kind: 'task-added', widgetType: 'tasks', title });
             logs.push({
               action: act.action,
               ok: true,
@@ -1027,6 +1029,9 @@ function DashboardAppInner(): React.ReactElement {
             } else {
               const doneVal = typeof act.done === 'boolean' ? act.done : true;
               matched.done = doneVal;
+              if (doneVal) {
+                emitActivity({ kind: 'task-completed', widgetType: 'tasks', title: matched.title });
+              }
               logs.push({
                 action: act.action,
                 ok: true,
@@ -1630,6 +1635,7 @@ function DashboardAppInner(): React.ReactElement {
                   ? `Updated UI look: ${changedLabels.join(', ')}`
                   : 'Updated Lifeboard theme settings',
             });
+            emitActivity({ kind: 'theme-changed', title: 'Theme updated' });
           } else if (act.action === 'set_window_mode') {
             if (act.mode === 'full' || act.mode === 'dock') {
               working.window.mode = act.mode;
@@ -1832,7 +1838,7 @@ function DashboardAppInner(): React.ReactElement {
       }
       return logs;
     },
-    []
+    [emitActivity]
   );
 
   const actionBusValue = useMemo(

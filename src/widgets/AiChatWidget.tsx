@@ -101,12 +101,25 @@ export const AiChatWidget: React.FC<WidgetComponentProps<AiChatWidgetConfig>> = 
   const { snapshots } = useDashboardContextBus();
   const { appState, executeAiActions } = useAppActionBus();
 
-  const [messages, setMessages] = useState<AiChatMessage[]>([]);
+  const maxMessages = Math.max(4, Math.min(100, Math.round(config.maxMessages ?? 16)));
+  const [messages, setMessages] = useState<AiChatMessage[]>(() =>
+    Array.isArray(config.savedMessages) ? config.savedMessages.slice(-maxMessages) : []
+  );
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inspectContext, setInspectContext] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Keep local state trimmed if user lowers maxMessages in settings
+  useEffect(() => {
+    setMessages((prev) => {
+      if (prev.length <= maxMessages) return prev;
+      const trimmed = prev.slice(-maxMessages);
+      onUpdateConfig({ savedMessages: trimmed });
+      return trimmed;
+    });
+  }, [maxMessages, onUpdateConfig]);
 
   const allowWebSearch = config.allowWebSearch !== false;
   const allowAppActions = config.allowAppActions !== false;
@@ -153,8 +166,9 @@ export const AiChatWidget: React.FC<WidgetComponentProps<AiChatWidgetConfig>> = 
       content: text,
       timestamp: new Date().toISOString(),
     };
-    const nextHistory = [...messages, userMsg];
+    const nextHistory = [...messages, userMsg].slice(-maxMessages);
     setMessages(nextHistory);
+    onUpdateConfig({ savedMessages: nextHistory });
     setDraft('');
     setSending(true);
     setError(null);
@@ -174,7 +188,7 @@ export const AiChatWidget: React.FC<WidgetComponentProps<AiChatWidgetConfig>> = 
         customSystemPrompt: config.customSystemPrompt,
         allowWebSearch,
         allowAppActions,
-        messages: nextHistory.slice(-16).map((m) => ({
+        messages: nextHistory.map((m) => ({
           role: m.role,
           content: m.content,
         })),
@@ -198,7 +212,9 @@ export const AiChatWidget: React.FC<WidgetComponentProps<AiChatWidgetConfig>> = 
         searchedQueries: res.searchedQueries,
         actionLogs,
       };
-      setMessages((prev) => [...prev, assistantMsg]);
+      const withReply = [...nextHistory, assistantMsg].slice(-maxMessages);
+      setMessages(withReply);
+      onUpdateConfig({ savedMessages: withReply });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'AI request failed');
     } finally {
@@ -238,7 +254,15 @@ export const AiChatWidget: React.FC<WidgetComponentProps<AiChatWidgetConfig>> = 
             </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            {messages.length > 0 ? (
+              <span
+                style={{ fontSize: '0.68rem', color: 'var(--text-muted)', paddingRight: 2 }}
+                title={`Storing up to ${maxMessages} messages for conversation reference`}
+              >
+                {messages.length}/{maxMessages}
+              </span>
+            ) : null}
             <button
               type="button"
               className="btn btn-icon btn-ghost"
@@ -258,6 +282,7 @@ export const AiChatWidget: React.FC<WidgetComponentProps<AiChatWidgetConfig>> = 
                 aria-label="Clear conversation"
                 onClick={() => {
                   setMessages([]);
+                  onUpdateConfig({ savedMessages: [] });
                   setError(null);
                 }}
               >
@@ -582,6 +607,39 @@ export const AiChatWidgetSettings: React.FC<WidgetSettingsProps<AiChatWidgetConf
             onChange={(e) => onUpdateConfig({ allowAppActions: e.target.checked })}
           />
         </label>
+      </div>
+
+      <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="field-row">
+          <div>
+            <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>
+              Conversation Memory ({Math.max(4, Math.min(100, config.maxMessages ?? 16))} messages)
+            </div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+              How many recent messages are saved across restarts and sent to the AI for context (default: 16).
+            </div>
+          </div>
+          <input
+            type="number"
+            min={4}
+            max={100}
+            className="input"
+            style={{ width: 78, textAlign: 'center' }}
+            value={config.maxMessages ?? 16}
+            onChange={(e) => {
+              const val = Math.max(4, Math.min(100, Number(e.target.value) || 16));
+              onUpdateConfig({ maxMessages: val });
+            }}
+          />
+        </div>
+        <input
+          type="range"
+          min={4}
+          max={100}
+          step={2}
+          value={config.maxMessages ?? 16}
+          onChange={(e) => onUpdateConfig({ maxMessages: Number(e.target.value) })}
+        />
       </div>
 
       <label className="field-label">

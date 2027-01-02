@@ -135,7 +135,7 @@ export const DiceWidget: React.FC<WidgetComponentProps<DiceWidgetConfig>> = ({
   const [hasWebhook, setHasWebhook] = useState(false);
   const [postingId, setPostingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { publishSnapshot, removeSnapshot } = useDashboardContextBus();
+  const { publishSnapshot, removeSnapshot, emitActivity } = useDashboardContextBus();
 
   useEffect(() => {
     bridge
@@ -203,6 +203,17 @@ export const DiceWidget: React.FC<WidgetComponentProps<DiceWidgetConfig>> = ({
           second: '2-digit',
         }),
       };
+      emitActivity({
+        kind: 'dice-roll',
+        widgetType: 'dice',
+        title: label,
+        meta: {
+          total: res.total,
+          formula: res.formula,
+          isNat20: res.isNat20,
+          isNat1: res.isNat1,
+        },
+      });
       setHistory((prev) => [entry, ...prev].slice(0, 20));
       if (config.autoPostDiscord && hasWebhook) {
         void postRollToDiscord(entry);

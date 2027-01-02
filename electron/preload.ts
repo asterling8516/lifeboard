@@ -153,10 +153,18 @@ const api = {
     duration: number;
     isFinished?: boolean;
   }) => ipcRenderer.invoke('abs:syncProgress', params),
-  fetchN8nDashboard: (params: { serverUrl: string; limit?: number; statusFilter?: string }) =>
-    ipcRenderer.invoke('n8n:fetch', params),
-  toggleN8nWorkflow: (params: { serverUrl: string; workflowId: string; active: boolean }) =>
-    ipcRenderer.invoke('n8n:toggleWorkflow', params),
+  fetchN8nDashboard: (params: {
+    serverUrl: string;
+    limit?: number;
+    statusFilter?: string;
+    allowSelfSigned?: boolean;
+  }) => ipcRenderer.invoke('n8n:fetch', params),
+  toggleN8nWorkflow: (params: {
+    serverUrl: string;
+    workflowId: string;
+    active: boolean;
+    allowSelfSigned?: boolean;
+  }) => ipcRenderer.invoke('n8n:toggleWorkflow', params),
 
   // Software Auto-Updater
   getUpdaterState: () => ipcRenderer.invoke('updater:getState'),

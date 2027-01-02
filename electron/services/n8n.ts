@@ -1,3 +1,5 @@
+import * as http from 'node:http';
+import * as https from 'node:https';
 import { getSecret } from './storage';
 
 export interface N8nExecutionItem {
@@ -39,13 +41,71 @@ export interface N8nDashboardResponse {
 }
 
 function normalizeBaseUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, '');
+  let clean = raw.trim();
+  if (!clean) return '';
+  if (!/^https?:\/\//i.test(clean)) {
+    clean = `http://${clean}`;
+  }
+  return clean.replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+}
+
+async function n8nRequest(
+  urlStr: string,
+  options: {
+    method?: string;
+    headers: Record<string, string>;
+    allowSelfSigned?: boolean;
+  }
+): Promise<{ ok: boolean; status: number; text: string }> {
+  if (!options.allowSelfSigned) {
+    const res = await fetch(urlStr, {
+      method: options.method ?? 'GET',
+      headers: options.headers,
+    });
+    const text = await res.text();
+    return { ok: res.ok, status: res.status, text };
+  }
+
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const mod = u.protocol === 'https:' ? https : http;
+    const req = mod.request(
+      {
+        protocol: u.protocol,
+        hostname: u.hostname,
+        port: u.port || (u.protocol === 'https:' ? 443 : 80),
+        path: `${u.pathname}${u.search}`,
+        method: options.method ?? 'GET',
+        headers: options.headers,
+        timeout: 12000,
+        ...(u.protocol === 'https:' ? { rejectUnauthorized: false } : {}),
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          const status = res.statusCode ?? 0;
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            text: Buffer.concat(chunks).toString('utf-8'),
+          });
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('n8n request timed out'));
+    });
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 export async function fetchN8nDashboard(params: {
   serverUrl: string;
   limit?: number;
   statusFilter?: string;
+  allowSelfSigned?: boolean;
 }): Promise<N8nDashboardResponse> {
   const baseUrl = normalizeBaseUrl(params.serverUrl || '');
   const limit = Math.max(5, Math.min(50, params.limit ?? 20));
@@ -87,8 +147,14 @@ export async function fetchN8nDashboard(params: {
   }
 
   const [wfRes, exRes] = await Promise.all([
-    fetch(`${baseUrl}/api/v1/workflows?limit=100`, { headers }),
-    fetch(execUrl.toString(), { headers }),
+    n8nRequest(`${baseUrl}/api/v1/workflows?limit=100`, {
+      headers,
+      allowSelfSigned: params.allowSelfSigned,
+    }),
+    n8nRequest(execUrl.toString(), {
+      headers,
+      allowSelfSigned: params.allowSelfSigned,
+    }),
   ]);
 
   if (!wfRes.ok) {
@@ -98,7 +164,7 @@ export async function fetchN8nDashboard(params: {
     throw new Error(`n8n executions API returned HTTP ${exRes.status}`);
   }
 
-  const wfJson = (await wfRes.json()) as {
+  const wfJson = JSON.parse(wfRes.text || '{}') as {
     data?: Array<{
       id: string;
       name: string;
@@ -108,7 +174,7 @@ export async function fetchN8nDashboard(params: {
       updatedAt?: string;
     }>;
   };
-  const exJson = (await exRes.json()) as {
+  const exJson = JSON.parse(exRes.text || '{}') as {
     data?: Array<{
       id: string;
       workflowId?: string;
@@ -191,6 +257,7 @@ export async function toggleN8nWorkflow(params: {
   serverUrl: string;
   workflowId: string;
   active: boolean;
+  allowSelfSigned?: boolean;
 }): Promise<{ ok: boolean; active: boolean }> {
   const baseUrl = normalizeBaseUrl(params.serverUrl || '');
   const apiKey = getSecret('n8nApiKey');
@@ -199,7 +266,7 @@ export async function toggleN8nWorkflow(params: {
   }
 
   const endpoint = params.active ? 'activate' : 'deactivate';
-  const res = await fetch(
+  const res = await n8nRequest(
     `${baseUrl}/api/v1/workflows/${encodeURIComponent(params.workflowId)}/${endpoint}`,
     {
       method: 'POST',
@@ -207,6 +274,7 @@ export async function toggleN8nWorkflow(params: {
         'X-N8N-API-KEY': apiKey,
         Accept: 'application/json',
       },
+      allowSelfSigned: params.allowSelfSigned,
     }
   );
   if (!res.ok) {

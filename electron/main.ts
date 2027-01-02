@@ -1033,13 +1033,17 @@ function registerIpcHandlers(): void {
   // n8n
   ipcMain.handle(
     'n8n:fetch',
-    (_ev, params: { serverUrl: string; limit?: number; statusFilter?: string }) =>
-      fetchN8nDashboard(params)
+    (
+      _ev,
+      params: { serverUrl: string; limit?: number; statusFilter?: string; allowSelfSigned?: boolean }
+    ) => fetchN8nDashboard(params)
   );
   ipcMain.handle(
     'n8n:toggleWorkflow',
-    (_ev, params: { serverUrl: string; workflowId: string; active: boolean }) =>
-      toggleN8nWorkflow(params)
+    (
+      _ev,
+      params: { serverUrl: string; workflowId: string; active: boolean; allowSelfSigned?: boolean }
+    ) => toggleN8nWorkflow(params)
   );
 
   // Software Auto-Updater

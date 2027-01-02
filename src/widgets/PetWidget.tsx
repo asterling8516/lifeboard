@@ -798,7 +798,8 @@ export const PetWidget: React.FC<WidgetComponentProps<PetWidgetConfig>> = ({
     height: 150,
   });
 
-  const { publishSnapshot, removeSnapshot } = useDashboardContextBus();
+  const { publishSnapshot, removeSnapshot, subscribeActivity } = useDashboardContextBus();
+  const lastFeedReactionAtRef = useRef<number>(0);
 
   const say = (text: string, durationMs = 4200) => {
     setSpeech(text);
@@ -846,6 +847,107 @@ export const PetWidget: React.FC<WidgetComponentProps<PetWidgetConfig>> = ({
       spawnFx('sparkle', 8, { color: '#fde047', size: 12 });
     }
   }, [config.lastAiActionAt, config.lastAiMessage]);
+
+  // React to live dashboard events (tasks, dice rolls, feed/widget updates, theme redesigns)
+  useEffect(() => {
+    return subscribeActivity((ev) => {
+      const c = cfgRef.current;
+
+      const addReward = (joyDelta: number, xpDelta: number) => {
+        if (joyDelta === 0 && xpDelta === 0) return;
+        let level = c.level || 1;
+        let xp = (c.xp || 0) + xpDelta;
+        while (xp >= xpForNextLevel(level)) {
+          xp -= xpForNextLevel(level);
+          level += 1;
+        }
+        onUpdateConfig({
+          happiness: clampStat(c.happiness + joyDelta),
+          level,
+          xp,
+          lastTickAt: new Date().toISOString(),
+        });
+      };
+
+      if (ev.kind === 'task-completed') {
+        bouncePet(215);
+        spawnFx('heart', 5, { color: '#f472b6', size: 15 });
+        spawnFx('sparkle', 8, { color: '#fde047', size: 13 });
+        addReward(5, 10);
+        const label = ev.title ? `"${ev.title.slice(0, 28)}"` : 'a task';
+        say(`Woohoo!! Crushed ${label}!! ✨`, 4500);
+      } else if (ev.kind === 'task-added') {
+        if (!c.isSleeping) bouncePet(140);
+        spawnFx('sparkle', 4, { color: '#38bdf8', size: 11 });
+        addReward(1, 2);
+        const label = ev.title ? `"${ev.title.slice(0, 26)}"` : 'a new task';
+        say(`New quest: ${label}! 📝`, 3600);
+      } else if (ev.kind === 'dice-roll') {
+        const total = ev.meta?.total ?? 0;
+        const formula = ev.meta?.formula || 'dice';
+        if (ev.meta?.isNat20) {
+          bouncePet(245);
+          spawnFx('emoji', 4, { text: '🎲', size: 18 });
+          spawnFx('heart', 6, { color: '#facc15', size: 15 });
+          spawnFx('sparkle', 10, { color: '#fde047', size: 13 });
+          addReward(8, 12);
+          say(`CRITICAL NAT 20!! LEGENDARY!! 🎲✨`, 5200);
+        } else if (ev.meta?.isNat1) {
+          bouncePet(90);
+          spawnFx('emoji', 2, { text: '🎲', size: 16 });
+          spawnFx('bubble', 4, { color: '#93c5fd', size: 11 });
+          say(`Oof... Nat 1 on ${formula}! Next roll! 🎲`, 4200);
+        } else {
+          bouncePet(170);
+          spawnFx('emoji', 3, { text: '🎲', size: 17 });
+          spawnFx('sparkle', 4, { color: '#a855f7', size: 11 });
+          addReward(2, 3);
+          say(`Rolled ${total} on ${formula}! 🎲`, 3800);
+        }
+      } else if (ev.kind === 'theme-changed') {
+        bouncePet(175);
+        spawnFx('sparkle', 9, { color: '#c084fc', size: 12 });
+        say(`Whoa!! Love the fresh new look! ✨`, 4200);
+      } else if (ev.kind === 'widget-update') {
+        const now = Date.now();
+        if (now - lastFeedReactionAtRef.current < 24000) return;
+        if (c.isSleeping && !ev.meta?.hasErrors) return;
+        lastFeedReactionAtRef.current = now;
+
+        const wt = ev.widgetType || '';
+        const name = ev.title || wt || 'a widget';
+        if (ev.meta?.hasErrors) {
+          bouncePet(145);
+          spawnFx('sparkle', 5, { color: '#fb7185', size: 12 });
+          say(`Heads up! Check ${name} ⚠️`, 4500);
+        } else if (wt === 'rss') {
+          bouncePet(130);
+          spawnFx('sparkle', 4, { color: '#f59e0b', size: 11 });
+          say(`Fresh articles in ${name}! 📰`, 3800);
+        } else if (wt === 'github') {
+          bouncePet(130);
+          spawnFx('sparkle', 4, { color: '#38bdf8', size: 11 });
+          say(`New GitHub activity! 💻`, 3800);
+        } else if (wt === 'n8n') {
+          bouncePet(130);
+          spawnFx('sparkle', 4, { color: '#10b981', size: 11 });
+          say(`n8n workflows just ran! ⚡`, 3800);
+        } else if (wt === 'obsidian') {
+          bouncePet(125);
+          spawnFx('sparkle', 4, { color: '#a855f7', size: 11 });
+          say(`Obsidian vault updated! 📝`, 3800);
+        } else if (wt === 'audiobookshelf') {
+          bouncePet(120);
+          spawnFx('sparkle', 4, { color: '#f472b6', size: 11 });
+          say(`Listening progress synced! 🎧`, 3600);
+        } else {
+          bouncePet(120);
+          spawnFx('sparkle', 3, { color: '#38bdf8', size: 10 });
+          say(`${name} just updated! ✨`, 3400);
+        }
+      }
+    });
+  }, [subscribeActivity, onUpdateConfig]);
 
   // Real-time Tamagotchi stat decay & sleep recovery (every 60s + catch-up on mount)
   useEffect(() => {

@@ -78,6 +78,8 @@ export interface AiChatWidgetConfig {
   showQuickPrompts: boolean;
   allowWebSearch?: boolean;
   allowAppActions?: boolean;
+  maxMessages?: number; // Stored & sent chat history length (default 16)
+  savedMessages?: AiChatMessage[];
 }
 
 export interface NoteChecklistItem {
@@ -190,6 +192,7 @@ export interface N8nWidgetConfig {
   limit: number;
   refreshMinutes: number;
   defaultTab: 'executions' | 'workflows';
+  allowSelfSigned?: boolean;
 }
 
 export interface DiceMacro {
@@ -1292,11 +1295,13 @@ export interface LifeboardBridge {
     serverUrl: string;
     limit?: number;
     statusFilter?: string;
+    allowSelfSigned?: boolean;
   }) => Promise<N8nDashboardResponse>;
   toggleN8nWorkflow: (params: {
     serverUrl: string;
     workflowId: string;
     active: boolean;
+    allowSelfSigned?: boolean;
   }) => Promise<{ ok: boolean; active: boolean }>;
 
   // Software Auto-Updater

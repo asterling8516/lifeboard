@@ -8,7 +8,6 @@ import {
   Pause,
   Play,
   RefreshCw,
-  Settings,
   Workflow,
   XCircle,
 } from 'lucide-react';
@@ -78,6 +77,7 @@ function getStatusStyle(status: string): {
 export const N8nWidget: React.FC<WidgetComponentProps<N8nWidgetConfig>> = ({
   widget,
   config,
+  onUpdateConfig,
   onOpenSettings,
 }) => {
   const [tab, setTab] = useState<'executions' | 'workflows'>(config.defaultTab || 'executions');
@@ -86,6 +86,10 @@ export const N8nWidget: React.FC<WidgetComponentProps<N8nWidgetConfig>> = ({
   const [loading, setLoading] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [inlineUrl, setInlineUrl] = useState(config.serverUrl || '');
+  const [inlineApiKey, setInlineApiKey] = useState('');
+  const [inlineSelfSigned, setInlineSelfSigned] = useState(Boolean(config.allowSelfSigned));
+  const [savingInline, setSavingInline] = useState(false);
   const { publishSnapshot, removeSnapshot } = useDashboardContextBus();
 
   const loadN8n = useCallback(async () => {
@@ -99,6 +103,7 @@ export const N8nWidget: React.FC<WidgetComponentProps<N8nWidgetConfig>> = ({
       const res = await bridge.fetchN8nDashboard({
         serverUrl: config.serverUrl,
         limit: config.limit || 20,
+        allowSelfSigned: Boolean(config.allowSelfSigned),
       });
       setData(res);
 
@@ -129,7 +134,7 @@ export const N8nWidget: React.FC<WidgetComponentProps<N8nWidgetConfig>> = ({
     } finally {
       setLoading(false);
     }
-  }, [config.serverUrl, config.limit, publishSnapshot, widget.id, widget.title]);
+  }, [config.serverUrl, config.limit, config.allowSelfSigned, publishSnapshot, widget.id, widget.title]);
 
   useEffect(() => {
     void loadN8n();
@@ -159,6 +164,7 @@ export const N8nWidget: React.FC<WidgetComponentProps<N8nWidgetConfig>> = ({
         serverUrl: config.serverUrl,
         workflowId: wfId,
         active: nextActive,
+        allowSelfSigned: Boolean(config.allowSelfSigned),
       });
       await loadN8n();
     } catch (err) {
@@ -168,17 +174,79 @@ export const N8nWidget: React.FC<WidgetComponentProps<N8nWidgetConfig>> = ({
     }
   };
 
+  const handleInlineConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUrl = inlineUrl.trim();
+    if (!cleanUrl) return;
+    setSavingInline(true);
+    setError(null);
+    try {
+      if (inlineApiKey.trim()) {
+        await bridge.setSecret('n8nApiKey', inlineApiKey.trim());
+        setInlineApiKey('');
+      }
+      onUpdateConfig({
+        serverUrl: cleanUrl,
+        allowSelfSigned: inlineSelfSigned,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save n8n settings');
+    } finally {
+      setSavingInline(false);
+    }
+  };
+
   if (!config.serverUrl?.trim()) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
-        <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          Monitor your <strong>n8n</strong> workflow executions, spot failures at a glance, and
-          activate or pause workflows directly from your dashboard.
+      <form
+        onSubmit={handleInlineConnect}
+        style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+      >
+        <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+          Point this widget at your local, LAN, or hosted <strong>n8n</strong> instance URL and API key.
         </p>
-        <button type="button" className="btn btn-primary btn-sm" onClick={onOpenSettings}>
-          <Settings size={14} /> Connect n8n Instance
-        </button>
-      </div>
+        <input
+          className="input"
+          style={{ fontSize: '0.8rem', padding: '6px 9px' }}
+          placeholder="http://localhost:5678 or http://192.168.1.50:5678"
+          value={inlineUrl}
+          onChange={(e) => setInlineUrl(e.target.value)}
+        />
+        <input
+          type="password"
+          className="input"
+          style={{ fontSize: '0.8rem', padding: '6px 9px' }}
+          placeholder="n8n API Key (optional if already saved)"
+          value={inlineApiKey}
+          onChange={(e) => setInlineApiKey(e.target.value)}
+        />
+        <div className="field-row" style={{ gap: 8 }}>
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              fontSize: '0.74rem',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={inlineSelfSigned}
+              onChange={(e) => setInlineSelfSigned(e.target.checked)}
+            />
+            <span>Self-signed HTTPS</span>
+          </label>
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            disabled={savingInline || !inlineUrl.trim()}
+          >
+            <Workflow size={13} /> {savingInline ? 'Saving...' : 'Connect n8n'}
+          </button>
+        </div>
+      </form>
     );
   }
 
@@ -203,16 +271,27 @@ export const N8nWidget: React.FC<WidgetComponentProps<N8nWidgetConfig>> = ({
           </button>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-icon btn-ghost"
-          onClick={() => void loadN8n()}
-          disabled={loading}
-          title="Refresh n8n executions"
-          aria-label="Refresh n8n"
-        >
-          <RefreshCw size={13} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <button
+            type="button"
+            className="pill"
+            style={{ fontSize: '0.68rem', cursor: 'pointer', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            onClick={onOpenSettings}
+            title={`Connected to ${config.serverUrl} — click to change URL or API key`}
+          >
+            {config.serverUrl.replace(/^https?:\/\//i, '')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-icon btn-ghost"
+            onClick={() => void loadN8n()}
+            disabled={loading}
+            title="Refresh n8n executions"
+            aria-label="Refresh n8n"
+          >
+            <RefreshCw size={13} />
+          </button>
+        </div>
       </div>
 
       {/* Health stats pills */}
@@ -446,9 +525,23 @@ export const N8nWidgetSettings: React.FC<WidgetSettingsProps<N8nWidgetConfig>> =
         n8n Instance URL
         <input
           className="input"
-          placeholder="https://n8n.yourdomain.com or http://localhost:5678"
+          placeholder="http://localhost:5678, http://192.168.1.50:5678, or https://n8n.yourdomain.com"
           value={config.serverUrl}
           onChange={(e) => onUpdateConfig({ serverUrl: e.target.value })}
+        />
+      </label>
+
+      <label className="field-row item-card">
+        <div>
+          <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>Allow Self-Signed HTTPS Certificates</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+            Enable for local/LAN n8n instances running behind a self-signed TLS certificate.
+          </div>
+        </div>
+        <input
+          type="checkbox"
+          checked={Boolean(config.allowSelfSigned)}
+          onChange={(e) => onUpdateConfig({ allowSelfSigned: e.target.checked })}
         />
       </label>
 

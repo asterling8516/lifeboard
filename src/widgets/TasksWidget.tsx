@@ -66,7 +66,7 @@ export const TasksWidget: React.FC<WidgetComponentProps<TasksWidgetConfig>> = ({
   const [category, setCategory] = useState('');
   const [showExtras, setShowExtras] = useState(false);
 
-  const { publishSnapshot, removeSnapshot } = useDashboardContextBus();
+  const { publishSnapshot, removeSnapshot, emitActivity } = useDashboardContextBus();
 
   const items = config.items ?? [];
   const activeCount = items.filter((i) => !i.done).length;
@@ -124,6 +124,7 @@ export const TasksWidget: React.FC<WidgetComponentProps<TasksWidgetConfig>> = ({
       addedBy: 'user',
     };
     onUpdateConfig({ items: [nextItem, ...items] });
+    emitActivity({ kind: 'task-added', widgetType: 'tasks', title: clean });
     setTitle('');
     setDueDate('');
     setCategory('');
@@ -131,9 +132,13 @@ export const TasksWidget: React.FC<WidgetComponentProps<TasksWidgetConfig>> = ({
   };
 
   const toggleDone = (id: string) => {
+    const target = items.find((t) => t.id === id);
     onUpdateConfig({
       items: items.map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
     });
+    if (target && !target.done) {
+      emitActivity({ kind: 'task-completed', widgetType: 'tasks', title: target.title });
+    }
   };
 
   const cycleTaskPriority = (id: string) => {
