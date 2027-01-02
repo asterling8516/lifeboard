@@ -786,12 +786,13 @@ export const PetWidget: React.FC<WidgetComponentProps<PetWidgetConfig>> = ({
   // Imperative animation runtime state
   const animRef = useRef({
     petX: 0.5, // normalized 0.18..0.82
-    targetX: 0.5,
+    targetX: 0.65,
     facing: 1,
     hopVel: 0,
     hopOffset: 0,
-    nextWanderAt: 2,
-    nextBlinkAt: 3,
+    elapsed: 0,
+    nextWanderAt: 0.6,
+    nextBlinkAt: 2.2,
     blinkUntil: 0,
     fx: [] as FxParticle[],
     width: 300,
@@ -1035,14 +1036,14 @@ export const PetWidget: React.FC<WidgetComponentProps<PetWidgetConfig>> = ({
     };
   }, [removeSnapshot, widget.id]);
 
-  // 60fps 2D Canvas animation loop
+  // 60fps 2D Canvas animation loop (always runs smoothly even when OS reduces chrome animations)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionScale = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.65 : 1;
     let rafId = 0;
     let lastNow = performance.now();
     let elapsed = 0;
@@ -1063,24 +1064,28 @@ export const PetWidget: React.FC<WidgetComponentProps<PetWidgetConfig>> = ({
     };
 
     const draw = (now: number) => {
-      const dt = Math.min(0.05, (now - lastNow) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000)) * motionScale;
       lastNow = now;
       if (!document.hidden) {
         elapsed += dt;
+        animRef.current.elapsed = elapsed;
         const { w, h } = syncSize();
         const c = cfgRef.current;
         const a = animRef.current;
         const moodInfo = getMoodInfo(c);
 
-        // Autonomous wandering when awake
-        if (!c.isSleeping && !reducedMotion) {
+        // Autonomous wandering & occasional happy hops when awake
+        if (!c.isSleeping) {
           if (elapsed >= a.nextWanderAt) {
-            a.targetX = 0.2 + Math.random() * 0.6;
-            a.nextWanderAt = elapsed + 2.4 + Math.random() * 3.8;
+            a.targetX = 0.16 + Math.random() * 0.68;
+            a.nextWanderAt = elapsed + 2.0 + Math.random() * 3.0;
+            if (c.happiness >= 65 && a.hopOffset === 0 && Math.random() < 0.35) {
+              a.hopVel = -115;
+            }
           }
           const dx = a.targetX - a.petX;
-          if (Math.abs(dx) > 0.01) {
-            const step = Math.sign(dx) * Math.min(Math.abs(dx), dt * 0.16);
+          if (Math.abs(dx) > 0.008) {
+            const step = Math.sign(dx) * Math.min(Math.abs(dx), dt * 0.2);
             a.petX += step;
             a.facing = dx >= 0 ? 1 : -1;
           }
@@ -1199,9 +1204,7 @@ export const PetWidget: React.FC<WidgetComponentProps<PetWidgetConfig>> = ({
         ctx.globalAlpha = 1;
       }
 
-      if (!reducedMotion) {
-        rafId = window.requestAnimationFrame(draw);
-      }
+      rafId = window.requestAnimationFrame(draw);
     };
 
     rafId = window.requestAnimationFrame(draw);
@@ -1220,7 +1223,15 @@ export const PetWidget: React.FC<WidgetComponentProps<PetWidgetConfig>> = ({
     return { level, xp, leveledUp };
   };
 
-  const handlePetBoop = () => {
+  const handlePetBoop = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Move pet smoothly toward where the user clicked inside the habitat
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width > 0 && !config.isSleeping) {
+      const relX = Math.max(0.16, Math.min(0.84, (e.clientX - rect.left) / rect.width));
+      animRef.current.targetX = relX;
+      animRef.current.nextWanderAt = animRef.current.elapsed + 3.5;
+    }
+
     if (config.isSleeping) {
       say(`Shhh... ${config.name} is dreaming!`, 2800);
       spawnFx('zzz', 2, { color: '#c7d2fe', size: 12 });

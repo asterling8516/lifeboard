@@ -479,7 +479,7 @@ export const WIDGET_DEFINITIONS: WidgetDefinition[] = [
   },
   {
     type: 'pet',
-    name: 'Virtual Pet (Tamagotchi)',
+    name: 'Virtual Pet',
     description: '2D animated companion you can feed, play with, and co-design with Lifeboard AI — custom species, accessories, habitat, snacks & toys.',
     category: 'Media & Fun',
     icon: Heart,

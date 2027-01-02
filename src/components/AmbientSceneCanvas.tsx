@@ -112,7 +112,7 @@ export const AmbientSceneCanvas: React.FC<AmbientSceneCanvasProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionScale = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.55 : 1;
     let width = window.innerWidth;
     let height = window.innerHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -135,7 +135,7 @@ export const AmbientSceneCanvas: React.FC<AmbientSceneCanvasProps> = ({
         ? scene.colors
         : DEFAULT_PALETTES[type] ?? [accentColor, '#38bdf8'];
     const baseOpacity = Math.max(0.15, Math.min(1, scene?.opacity ?? 0.72));
-    const speedMult = Math.max(0.2, Math.min(3, scene?.speed ?? 1));
+    const speedMult = Math.max(0.2, Math.min(3, scene?.speed ?? 1)) * motionScale;
     const swayMult = Math.max(0, Math.min(2, scene?.sway ?? 1));
 
     // Special renderer: Matrix rain
@@ -179,9 +179,7 @@ export const AmbientSceneCanvas: React.FC<AmbientSceneCanvasProps> = ({
           }
           ctx.globalAlpha = 1;
         }
-        if (!reducedMotion) {
-          rafId = window.requestAnimationFrame(drawMatrixFrame);
-        }
+        rafId = window.requestAnimationFrame(drawMatrixFrame);
       };
 
       rafId = window.requestAnimationFrame(drawMatrixFrame);
@@ -460,9 +458,7 @@ export const AmbientSceneCanvas: React.FC<AmbientSceneCanvasProps> = ({
         ctx.globalAlpha = 1;
       }
 
-      if (!reducedMotion) {
-        rafId = window.requestAnimationFrame(renderFrame);
-      }
+      rafId = window.requestAnimationFrame(renderFrame);
     };
 
     rafId = window.requestAnimationFrame(renderFrame);
