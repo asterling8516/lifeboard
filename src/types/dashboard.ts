@@ -324,7 +324,52 @@ export interface DashboardPage {
 
 export type BackgroundStyle = 'mesh' | 'aurora' | 'dots' | 'solid' | 'image';
 export type GlassIntensity = 'standard' | 'frosted' | 'liquid';
+export type UiStylePreset =
+  | 'glass'
+  | 'solid'
+  | 'neobrutal'
+  | 'retro-terminal'
+  | 'minimal'
+  | 'cozy-paper'
+  | 'neon-cyber';
+export type FontFamilyPreset = 'system' | 'rounded' | 'serif' | 'mono';
 export type TopBarMode = 'visible' | 'auto-hide' | 'hidden';
+
+export type AmbientSceneType =
+  | 'none'
+  | 'leaves'
+  | 'petals'
+  | 'snow'
+  | 'rain'
+  | 'fireflies'
+  | 'stars'
+  | 'bubbles'
+  | 'embers'
+  | 'matrix'
+  | 'custom-particles';
+
+export type ParticleShape =
+  | 'leaf'
+  | 'petal'
+  | 'circle'
+  | 'star'
+  | 'diamond'
+  | 'spark'
+  | 'line'
+  | 'emoji';
+
+export interface AmbientSceneConfig {
+  type: AmbientSceneType;
+  colors?: string[];
+  emojis?: string[];
+  shape?: ParticleShape;
+  count?: number; // 10 - 160
+  speed?: number; // 0.2 - 3.0
+  size?: number; // 4 - 36
+  direction?: 'down' | 'up' | 'left' | 'right' | 'float';
+  sway?: number; // 0 - 2.0
+  opacity?: number; // 0.15 - 1.0
+}
 
 export interface CustomColorsConfig {
   enabled: boolean;
@@ -344,11 +389,15 @@ export interface ThemeConfig {
   backgroundStyle: BackgroundStyle;
   backgroundImage?: string;
   backgroundDim: number; // 0 - 0.85
+  uiStyle?: UiStylePreset;
+  fontFamily?: FontFamilyPreset;
+  ambientScene?: AmbientSceneConfig;
+  customCss?: string;
   glassBlur: number; // px (0 - 36)
   glassIntensity?: GlassIntensity;
   windowOpacity?: number; // 0.25 - 1.0 (translucent desktop glass backdrop)
   cardOpacity: number; // 0.22 - 0.98
-  borderRadius: number; // px (8 - 28)
+  borderRadius: number; // px (0 - 28)
   gridGap: number; // px (8 - 28)
   rowHeight: number; // px (64 - 120)
   fontScale: number; // 0.85 - 1.2
@@ -835,6 +884,7 @@ export interface RemoteServersResponse {
 }
 
 export interface AppStateSummaryForAi {
+  userName?: string;
   activePageName: string;
   pages: Array<{ id: string; name: string; widgetCount: number }>;
   activeWidgets: Array<{
@@ -848,11 +898,16 @@ export interface AppStateSummaryForAi {
     hidden?: boolean;
     hideHeader?: boolean;
     customAccent?: string;
+    configSummary?: Record<string, unknown>;
   }>;
   themePresetId: string;
   colorMode: string;
   accentColor: string;
   backgroundStyle?: string;
+  uiStyle?: string;
+  fontFamily?: string;
+  ambientSceneType?: string;
+  hasCustomCss?: boolean;
   glassIntensity?: string;
   glassBlur?: number;
   windowOpacity?: number;
@@ -879,6 +934,7 @@ export interface LifeboardAiAction {
     | 'clear_completed_tasks'
     | 'add_widget'
     | 'update_widget'
+    | 'configure_widget'
     | 'arrange_layout'
     | 'remove_widget'
     | 'add_page'

@@ -27,16 +27,19 @@ import type {
   AiGlobalSettings,
   AiModelOption,
   AiProvider,
+  AmbientSceneType,
   AppConfig,
   BackgroundStyle,
   DisplayInfo,
   DockEdge,
+  FontFamilyPreset,
   GlassIntensity,
   SyncProviderType,
   SyncSettingsConfig,
   SyncStatusResult,
   ThemeConfig,
   TopBarMode,
+  UiStylePreset,
   UpdaterState,
   WindowSettingsConfig,
 } from '../types/dashboard';
@@ -279,6 +282,20 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
 
         {tab === 'appearance' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {/* Personal Profile Name */}
+            <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>Your Name</div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                Used in the dashboard title, Date &amp; Time greetings (&ldquo;Good morning, …&rdquo;), and when Lifeboard AI talks with you.
+              </div>
+              <input
+                className="input"
+                placeholder="Enter your name (e.g. Alex)"
+                value={theme.userName}
+                onChange={(e) => onUpdateTheme({ userName: e.target.value })}
+              />
+            </div>
+
             <div>
               <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
                 Theme Presets
@@ -301,6 +318,10 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                         onUpdateTheme({
                           presetId: preset.id,
                           ...preset.values,
+                          uiStyle: 'glass',
+                          fontFamily: 'system',
+                          ambientScene: { type: 'none' },
+                          customCss: '',
                           customColors: {
                             ...customColors,
                             enabled: false,
@@ -576,10 +597,150 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
               <label className="field-label">
+                UI Architecture
+                <select
+                  className="select"
+                  value={theme.uiStyle ?? 'glass'}
+                  onChange={(e) => {
+                    const nextStyle = e.target.value as UiStylePreset;
+                    const patch: Partial<ThemeConfig> = {
+                      uiStyle: nextStyle,
+                      presetId: 'custom',
+                    };
+                    if (nextStyle === 'solid' || nextStyle === 'neobrutal' || nextStyle === 'cozy-paper') {
+                      patch.windowOpacity = 1;
+                      patch.cardOpacity = 0.98;
+                      patch.glassBlur = 0;
+                    }
+                    onUpdateTheme(patch);
+                  }}
+                >
+                  <option value="glass">Glass (Frosted / Liquid)</option>
+                  <option value="solid">Solid Matte</option>
+                  <option value="cozy-paper">Cozy Paper</option>
+                  <option value="minimal">Minimal Flat</option>
+                  <option value="neobrutal">Neo-Brutalist</option>
+                  <option value="retro-terminal">Retro Terminal (CRT)</option>
+                  <option value="neon-cyber">Neon Cyberpunk</option>
+                </select>
+              </label>
+
+              <label className="field-label">
+                Typography
+                <select
+                  className="select"
+                  value={theme.fontFamily ?? 'system'}
+                  onChange={(e) =>
+                    onUpdateTheme({
+                      fontFamily: e.target.value as FontFamilyPreset,
+                      presetId: 'custom',
+                    })
+                  }
+                >
+                  <option value="system">Modern Sans</option>
+                  <option value="rounded">Soft Rounded</option>
+                  <option value="serif">Editorial Serif</option>
+                  <option value="mono">Monospace / Terminal</option>
+                </select>
+              </label>
+
+              <label className="field-label">
+                Animated Background Scene
+                <select
+                  className="select"
+                  value={theme.ambientScene?.type ?? 'none'}
+                  onChange={(e) =>
+                    onUpdateTheme({
+                      ambientScene: {
+                        ...(theme.ambientScene ?? {}),
+                        type: e.target.value as AmbientSceneType,
+                      },
+                      presetId: 'custom',
+                    })
+                  }
+                >
+                  <option value="none">None</option>
+                  <option value="leaves">Floating Autumn Leaves</option>
+                  <option value="petals">Cherry Blossom Petals</option>
+                  <option value="snow">Gentle Snowfall</option>
+                  <option value="rain">Ambient Rain</option>
+                  <option value="fireflies">Glowing Fireflies</option>
+                  <option value="stars">Starfield &amp; Shooting Stars</option>
+                  <option value="bubbles">Rising Glass Bubbles</option>
+                  <option value="embers">Fireplace Embers</option>
+                  <option value="matrix">Matrix Code Rain</option>
+                  <option value="custom-particles">Custom Particles / Emojis (AI)</option>
+                </select>
+              </label>
+            </div>
+
+            {theme.ambientScene && theme.ambientScene.type !== 'none' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
+                <label className="field-label">
+                  Scene Density ({theme.ambientScene.count ?? 40})
+                  <input
+                    type="range"
+                    min={10}
+                    max={140}
+                    step={4}
+                    value={theme.ambientScene.count ?? 40}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ambientScene: {
+                          ...theme.ambientScene!,
+                          count: Number(e.target.value),
+                        },
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="field-label">
+                  Scene Speed ({(theme.ambientScene.speed ?? 1).toFixed(1)}x)
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={2.5}
+                    step={0.1}
+                    value={theme.ambientScene.speed ?? 1}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ambientScene: {
+                          ...theme.ambientScene!,
+                          speed: Number(e.target.value),
+                        },
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="field-label">
+                  Scene Opacity ({Math.round((theme.ambientScene.opacity ?? 0.72) * 100)}%)
+                  <input
+                    type="range"
+                    min={0.15}
+                    max={1}
+                    step={0.05}
+                    value={theme.ambientScene.opacity ?? 0.72}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        ambientScene: {
+                          ...theme.ambientScene!,
+                          opacity: Number(e.target.value),
+                        },
+                      })
+                    }
+                  />
+                </label>
+              </div>
+            ) : null}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
+              <label className="field-label">
                 Corner Radius ({theme.borderRadius}px)
                 <input
                   type="range"
-                  min={8}
+                  min={0}
                   max={28}
                   step={1}
                   value={theme.borderRadius}
@@ -636,6 +797,49 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                   Lower Window &amp; Card Opacity with Liquid Glass to see your desktop softly shine through.
                 </div>
               )}
+            </div>
+
+            {/* Custom / AI Stylesheet Override */}
+            <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="field-row">
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>
+                    Custom / AI Stylesheet (CSS)
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    Lifeboard AI can write custom CSS here when you ask it to completely redesign the UI. You can edit or clear it anytime.
+                  </div>
+                </div>
+                {(theme.customCss?.trim() ||
+                  (theme.ambientScene && theme.ambientScene.type !== 'none') ||
+                  (theme.uiStyle && theme.uiStyle !== 'glass')) ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      onUpdateTheme({
+                        uiStyle: 'glass',
+                        fontFamily: 'system',
+                        ambientScene: { type: 'none' },
+                        customCss: '',
+                      })
+                    }
+                  >
+                    <RotateCcw size={12} /> Reset Redesign
+                  </button>
+                ) : null}
+              </div>
+              <textarea
+                className="textarea"
+                style={{
+                  minHeight: 72,
+                  fontFamily: 'ui-monospace, Consolas, monospace',
+                  fontSize: '0.76rem',
+                }}
+                placeholder="/* Ask Lifeboard AI to redesign the UI, or write custom CSS here... */"
+                value={theme.customCss ?? ''}
+                onChange={(e) => onUpdateTheme({ customCss: e.target.value, presetId: 'custom' })}
+              />
             </div>
           </div>
         ) : null}
@@ -805,16 +1009,6 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                 Tip: Press <code>Ctrl+Shift+L</code> from any app to toggle or summon Lifeboard.
               </div>
             </div>
-
-            <label className="field-label">
-              Your Name (used for greeting & dashboard title)
-              <input
-                className="input"
-                placeholder="e.g. Alex"
-                value={theme.userName}
-                onChange={(e) => onUpdateTheme({ userName: e.target.value })}
-              />
-            </label>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <label className="field-label">

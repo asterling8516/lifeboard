@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Plus, Sparkles } from 'lucide-react';
+import { AmbientSceneCanvas } from './components/AmbientSceneCanvas';
 import { BentoGrid } from './components/BentoGrid';
 import { CustomizeModal } from './components/CustomizeModal';
 import { DockShell } from './components/DockShell';
@@ -14,11 +15,15 @@ import { createDefaultConfig, THEME_PRESETS } from './state/defaults';
 import type {
   AiActionExecutionLog,
   AiGlobalSettings,
+  AmbientSceneConfig,
+  AmbientSceneType,
   AppConfig,
   AppStateSummaryForAi,
   DockRuntimeState,
+  FontFamilyPreset,
   LifeboardAiAction,
   ObsidianWidgetConfig,
+  ParticleShape,
   SyncSettingsConfig,
   SyncStatusResult,
   TaskItem,
@@ -26,6 +31,7 @@ import type {
   TasksWidgetConfig,
   ThemeConfig,
   TopBarMode,
+  UiStylePreset,
   UpdaterState,
   WidgetInstance,
   WidgetType,
@@ -59,6 +65,295 @@ function hexToRgbTriplet(hex: string): string | null {
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return `${r}, ${g}, ${b}`;
+}
+
+function sanitizeCustomCss(raw: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .replace(/[<>]/g, '')
+    .replace(/@import\b[^;]*;?/gi, '')
+    .replace(/javascript\s*:/gi, '')
+    .replace(/expression\s*\(/gi, '')
+    .replace(/behavior\s*:/gi, '')
+    .replace(/-moz-binding\s*:/gi, '')
+    .replace(/url\(\s*['"]?\s*(?:https?:|\/\/)/gi, 'url(blocked:')
+    .slice(0, 12000);
+}
+
+const FEED_COLOR_PALETTE = [
+  '#38bdf8',
+  '#10b981',
+  '#f59e0b',
+  '#ec4899',
+  '#a855f7',
+  '#6366f1',
+  '#14b8a6',
+  '#f43f5e',
+];
+
+function summarizeWidgetConfigForAi(widget: WidgetInstance): Record<string, unknown> {
+  const raw = (widget.config ?? {}) as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === 'icsData' || k === 'history') continue;
+    if (typeof v === 'string') {
+      out[k] = v.length > 180 ? `${v.slice(0, 180)}…` : v;
+    } else if (Array.isArray(v)) {
+      out[k] = v.slice(0, 12).map((item) => {
+        if (item && typeof item === 'object') {
+          const obj = { ...(item as Record<string, unknown>) };
+          delete obj.icsData;
+          return obj;
+        }
+        return item;
+      });
+    } else if (typeof v === 'number' || typeof v === 'boolean') {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function normalizeArrayEntry(
+  widgetType: WidgetType,
+  field: string,
+  rawItem: unknown,
+  idx: number
+): unknown {
+  const nowId = `${field.slice(0, 3)}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
+  const pickColor = FEED_COLOR_PALETTE[idx % FEED_COLOR_PALETTE.length];
+
+  // String-array fields (repos, domains, channels)
+  if (field === 'repos' || field === 'domains' || field === 'channels') {
+    if (typeof rawItem === 'string') return rawItem.trim();
+    if (rawItem && typeof rawItem === 'object') {
+      const o = rawItem as Record<string, unknown>;
+      return String(o.url ?? o.name ?? o.domain ?? o.repo ?? o.channel ?? '').trim();
+    }
+    return '';
+  }
+
+  if (!rawItem || typeof rawItem !== 'object') {
+    if (field === 'items' && typeof rawItem === 'string') {
+      return widgetType === 'tasks'
+        ? {
+            id: nowId,
+            title: rawItem.trim(),
+            done: false,
+            priority: 'medium',
+            createdAt: new Date().toISOString(),
+            addedBy: 'ai',
+          }
+        : { id: nowId, text: rawItem.trim(), done: false };
+    }
+    return rawItem;
+  }
+
+  const obj = { ...(rawItem as Record<string, unknown>) };
+  if (typeof obj.id !== 'string' || !obj.id.trim()) {
+    obj.id = nowId;
+  }
+
+  if (field === 'sources' && widgetType === 'rss') {
+    const url = String(obj.url ?? '').trim();
+    return {
+      id: obj.id,
+      name: String(obj.name ?? obj.title ?? url).trim() || 'RSS Feed',
+      url,
+      color:
+        typeof obj.color === 'string' && /^#[0-9a-f]{6}$/i.test(obj.color)
+          ? obj.color
+          : pickColor,
+      enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
+    };
+  }
+
+  if (field === 'sources' && widgetType === 'calendar') {
+    const url = String(obj.url ?? '').trim();
+    return {
+      id: obj.id,
+      name: String(obj.name ?? 'Calendar').trim(),
+      type: obj.type === 'caldav' || obj.type === 'local-ics' ? obj.type : 'ics-url',
+      url,
+      color:
+        typeof obj.color === 'string' && /^#[0-9a-f]{6}$/i.test(obj.color)
+          ? obj.color
+          : pickColor,
+      enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
+      ...(typeof obj.username === 'string' ? { username: obj.username } : {}),
+    };
+  }
+
+  if (field === 'worldClocks') {
+    const tz = String(obj.timeZone ?? obj.tz ?? 'UTC').trim();
+    return {
+      id: obj.id,
+      label: String(obj.label ?? obj.name ?? tz.split('/').pop()?.replace(/_/g, ' ') ?? tz).trim(),
+      timeZone: tz,
+    };
+  }
+
+  if (field === 'targets' && widgetType === 'uptime') {
+    const url = String(obj.url ?? '').trim();
+    return {
+      id: obj.id,
+      name: String(obj.name ?? url).trim(),
+      url,
+      expectedStatus:
+        typeof obj.expectedStatus === 'number' && Number.isFinite(obj.expectedStatus)
+          ? obj.expectedStatus
+          : 200,
+    };
+  }
+
+  if (field === 'hosts' && widgetType === 'servers') {
+    const proto = String(obj.protocol ?? 'lifeboard-agent');
+    return {
+      id: obj.id,
+      name: String(obj.name ?? 'Server').trim(),
+      protocol:
+        proto === 'proxmox' || proto === 'glances' || proto === 'netdata'
+          ? proto
+          : 'lifeboard-agent',
+      url: String(obj.url ?? '').trim(),
+      ...(typeof obj.username === 'string' ? { username: obj.username } : {}),
+      ...(typeof obj.proxmoxNode === 'string' ? { proxmoxNode: obj.proxmoxNode } : {}),
+      allowSelfSigned: Boolean(obj.allowSelfSigned),
+    };
+  }
+
+  if (field === 'macros' && widgetType === 'dice') {
+    return {
+      id: obj.id,
+      label: String(obj.label ?? obj.name ?? 'Roll').trim(),
+      formula: String(obj.formula ?? '1d20').trim(),
+    };
+  }
+
+  if (field === 'items' && widgetType === 'notes') {
+    return {
+      id: obj.id,
+      text: String(obj.text ?? obj.title ?? '').trim(),
+      done: Boolean(obj.done),
+    };
+  }
+
+  if (field === 'items' && widgetType === 'tasks') {
+    const prioRaw = String(obj.priority ?? 'medium').toLowerCase();
+    return {
+      id: obj.id,
+      title: String(obj.title ?? obj.text ?? '').trim(),
+      done: Boolean(obj.done),
+      priority: prioRaw === 'high' || prioRaw === 'low' ? prioRaw : 'medium',
+      ...(typeof obj.dueDate === 'string' ? { dueDate: obj.dueDate } : {}),
+      ...(typeof obj.category === 'string' ? { category: obj.category } : {}),
+      createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : new Date().toISOString(),
+      addedBy: 'ai',
+    };
+  }
+
+  if (field === 'vaults' && widgetType === 'obsidian') {
+    const p = String(obj.path ?? '').trim();
+    const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/);
+    return {
+      id: obj.id,
+      name: String(obj.name ?? (parts[parts.length - 1] || 'Vault')).trim(),
+      path: p,
+      quickNoteFolder: typeof obj.quickNoteFolder === 'string' ? obj.quickNoteFolder : '',
+      dailyNotesFolder: typeof obj.dailyNotesFolder === 'string' ? obj.dailyNotesFolder : '',
+    };
+  }
+
+  return obj;
+}
+
+function dedupeKeyForArrayEntry(item: unknown): string {
+  if (typeof item === 'string') return item.trim().toLowerCase();
+  if (item && typeof item === 'object') {
+    const o = item as Record<string, unknown>;
+    if (typeof o.url === 'string' && o.url.trim()) return `url:${o.url.trim().toLowerCase()}`;
+    if (typeof o.path === 'string' && o.path.trim()) return `path:${o.path.trim().toLowerCase()}`;
+    if (typeof o.timeZone === 'string' && o.timeZone.trim()) {
+      return `tz:${o.timeZone.trim().toLowerCase()}`;
+    }
+    if (typeof o.id === 'string' && o.id.trim()) return `id:${o.id.trim()}`;
+  }
+  return JSON.stringify(item);
+}
+
+function applyWidgetConfigMutation(
+  widgetType: WidgetType,
+  currentConfig: Record<string, unknown>,
+  patch?: Record<string, unknown>,
+  appendTo?: Record<string, unknown>,
+  removeFrom?: Record<string, unknown>
+): { next: Record<string, unknown>; summaryParts: string[] } {
+  const next: Record<string, unknown> = { ...currentConfig };
+  const summaryParts: string[] = [];
+
+  if (patch && typeof patch === 'object' && !Array.isArray(patch)) {
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      if (Array.isArray(v)) {
+        const normalized = v
+          .map((item, idx) => normalizeArrayEntry(widgetType, k, item, idx))
+          .filter((item) => item !== '' && item !== null && item !== undefined);
+        next[k] = normalized;
+        summaryParts.push(`${k} (${normalized.length})`);
+      } else {
+        next[k] = v;
+        summaryParts.push(k);
+      }
+    }
+  }
+
+  if (appendTo && typeof appendTo === 'object' && !Array.isArray(appendTo)) {
+    for (const [k, rawVal] of Object.entries(appendTo)) {
+      const incomingRaw = Array.isArray(rawVal) ? rawVal : [rawVal];
+      const existing = Array.isArray(next[k]) ? [...(next[k] as unknown[])] : [];
+      const seen = new Set(existing.map(dedupeKeyForArrayEntry));
+      let added = 0;
+      for (let i = 0; i < incomingRaw.length; i++) {
+        const norm = normalizeArrayEntry(widgetType, k, incomingRaw[i], existing.length + i);
+        if (norm === '' || norm === null || norm === undefined) continue;
+        const key = dedupeKeyForArrayEntry(norm);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        existing.push(norm);
+        added++;
+      }
+      next[k] = existing;
+      if (added > 0) summaryParts.push(`+${added} ${k}`);
+    }
+  }
+
+  if (removeFrom && typeof removeFrom === 'object' && !Array.isArray(removeFrom)) {
+    for (const [k, rawMatch] of Object.entries(removeFrom)) {
+      if (!Array.isArray(next[k])) continue;
+      const matchers = (Array.isArray(rawMatch) ? rawMatch : [rawMatch])
+        .map((m) => String(m ?? '').trim().toLowerCase())
+        .filter(Boolean);
+      if (matchers.length === 0) continue;
+      const before = (next[k] as unknown[]).length;
+      next[k] = (next[k] as unknown[]).filter((entry) => {
+        const hay =
+          typeof entry === 'string'
+            ? entry.toLowerCase()
+            : JSON.stringify(entry).toLowerCase();
+        return !matchers.some((m) => hay.includes(m));
+      });
+      const removed = before - (next[k] as unknown[]).length;
+      if (removed > 0) summaryParts.push(`-${removed} ${k}`);
+    }
+  }
+
+  // Keep Obsidian legacy vaultPath synced with vaults[]
+  if (widgetType === 'obsidian' && Array.isArray(next.vaults)) {
+    const first = next.vaults[0] as { path?: string } | undefined;
+    next.vaultPath = first?.path ?? '';
+  }
+
+  return { next, summaryParts };
 }
 
 function DashboardAppInner(): React.ReactElement {
@@ -306,6 +601,8 @@ function DashboardAppInner(): React.ReactElement {
     mql.addEventListener('change', onSchemeChange);
 
     root.setAttribute('data-glass', theme.glassIntensity ?? 'frosted');
+    root.setAttribute('data-ui-style', theme.uiStyle ?? 'glass');
+    root.setAttribute('data-font', theme.fontFamily ?? 'system');
     root.style.setProperty('--accent', theme.accentColor);
     root.style.setProperty('--glass-blur', `${theme.glassBlur}px`);
     root.style.setProperty('--window-alpha', String(theme.windowOpacity ?? 0.76));
@@ -315,6 +612,21 @@ function DashboardAppInner(): React.ReactElement {
     root.style.setProperty('--row-height', `${theme.rowHeight}px`);
     root.style.setProperty('--font-scale', String(theme.fontScale));
     root.style.setProperty('--bg-dim', String(theme.backgroundDim));
+
+    // Inject sanitized custom / AI-generated CSS stylesheet
+    const styleId = 'lifeboard-custom-css';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    const cleanCss = sanitizeCustomCss(theme.customCss ?? '');
+    if (cleanCss.trim()) {
+      if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = styleId;
+        document.head.appendChild(styleEl);
+      }
+      styleEl.textContent = cleanCss;
+    } else if (styleEl) {
+      styleEl.remove();
+    }
 
     const custom = theme.customColors;
     if (custom?.enabled) {
@@ -541,6 +853,7 @@ function DashboardAppInner(): React.ReactElement {
   // App state summary exposed to Lifeboard AI
   const appStateForAi = useMemo<AppStateSummaryForAi>(
     () => ({
+      userName: config.theme.userName,
       activePageName: activePage.name,
       pages: config.pages.map((p) => ({
         id: p.id,
@@ -558,11 +871,16 @@ function DashboardAppInner(): React.ReactElement {
         hidden: w.hidden,
         hideHeader: w.hideHeader,
         customAccent: w.customAccent,
+        configSummary: summarizeWidgetConfigForAi(w),
       })),
       themePresetId: config.theme.presetId,
       colorMode: config.theme.colorMode,
       accentColor: config.theme.accentColor,
       backgroundStyle: config.theme.backgroundStyle,
+      uiStyle: config.theme.uiStyle ?? 'glass',
+      fontFamily: config.theme.fontFamily ?? 'system',
+      ambientSceneType: config.theme.ambientScene?.type ?? 'none',
+      hasCustomCss: Boolean(config.theme.customCss?.trim()),
       glassIntensity: config.theme.glassIntensity ?? 'frosted',
       glassBlur: config.theme.glassBlur,
       windowOpacity: config.theme.windowOpacity ?? 0.76,
@@ -736,6 +1054,40 @@ function DashboardAppInner(): React.ReactElement {
               typeof act.customAccent === 'string' && /^#[0-9a-f]{6}$/i.test(act.customAccent)
                 ? act.customAccent
                 : undefined;
+
+            const baseCfg = def.defaultConfig() as unknown as Record<string, unknown>;
+            const { next: mergedCfg, summaryParts } = applyWidgetConfigMutation(
+              type,
+              baseCfg,
+              act.config && typeof act.config === 'object'
+                ? (act.config as Record<string, unknown>)
+                : undefined,
+              act.appendTo && typeof act.appendTo === 'object'
+                ? (act.appendTo as Record<string, unknown>)
+                : undefined
+            );
+
+            // Auto-geocode Weather location if AI provided locationName without coordinates
+            if (
+              type === 'weather' &&
+              typeof mergedCfg.locationName === 'string' &&
+              mergedCfg.locationName.trim() &&
+              !(act.config && typeof (act.config as Record<string, unknown>).latitude === 'number')
+            ) {
+              try {
+                const geo = await bridge.searchWeatherLocations(mergedCfg.locationName.trim());
+                if (geo[0]) {
+                  mergedCfg.locationName = [geo[0].name, geo[0].admin1, geo[0].country]
+                    .filter(Boolean)
+                    .join(', ');
+                  mergedCfg.latitude = geo[0].latitude;
+                  mergedCfg.longitude = geo[0].longitude;
+                }
+              } catch {
+                // keep provided/default coordinates
+              }
+            }
+
             page.widgets.push({
               id: `w-${type}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
               type,
@@ -746,10 +1098,17 @@ function DashboardAppInner(): React.ReactElement {
               h: hVal,
               hideHeader: typeof act.hideHeader === 'boolean' ? act.hideHeader : undefined,
               customAccent,
-              config: def.defaultConfig(),
+              config: mergedCfg as unknown as WidgetInstance['config'],
             });
-            logs.push({ action: act.action, ok: true, summary: `Added "${title}" widget` });
-          } else if (act.action === 'update_widget') {
+            logs.push({
+              action: act.action,
+              ok: true,
+              summary:
+                summaryParts.length > 0
+                  ? `Added "${title}" widget (${summaryParts.join(', ')})`
+                  : `Added "${title}" widget`,
+            });
+          } else if (act.action === 'configure_widget' || act.action === 'update_widget') {
             const page = getActivePageObj();
             const idStr = typeof act.widgetId === 'string' ? act.widgetId.trim() : '';
             const titleMatch =
@@ -765,41 +1124,99 @@ function DashboardAppInner(): React.ReactElement {
               logs.push({ action: act.action, ok: false, summary: 'Widget not found to update.' });
               continue;
             }
+            const changes: string[] = [];
             if (typeof act.title === 'string' && act.title.trim()) {
               target.title = act.title.trim();
+              changes.push(`title "${target.title}"`);
             }
             if (typeof act.w === 'number' && Number.isFinite(act.w)) {
               target.w = Math.max(1, Math.min(12, Math.round(act.w)));
+              changes.push(`size ${target.w}×${target.h}`);
             }
             if (typeof act.h === 'number' && Number.isFinite(act.h)) {
               target.h = Math.max(1, Math.min(12, Math.round(act.h)));
+              if (!changes.some((c) => c.startsWith('size '))) {
+                changes.push(`size ${target.w}×${target.h}`);
+              }
             }
             if (typeof act.x === 'number' && Number.isFinite(act.x)) {
               target.x = Math.max(0, Math.min(12 - target.w, Math.round(act.x)));
+              changes.push(`pos (${target.x},${target.y})`);
             } else if (target.x + target.w > 12) {
               target.x = Math.max(0, 12 - target.w);
             }
             if (typeof act.y === 'number' && Number.isFinite(act.y)) {
               target.y = Math.max(0, Math.round(act.y));
+              if (!changes.some((c) => c.startsWith('pos '))) {
+                changes.push(`pos (${target.x},${target.y})`);
+              }
             }
             if (typeof act.hidden === 'boolean') {
               target.hidden = act.hidden;
+              changes.push(act.hidden ? 'hidden' : 'shown');
             }
             if (typeof act.hideHeader === 'boolean') {
               target.hideHeader = act.hideHeader;
+              changes.push(act.hideHeader ? 'header hidden' : 'header shown');
             }
             if (typeof act.customAccent === 'string') {
               const trimmed = act.customAccent.trim();
               if (!trimmed) {
                 target.customAccent = undefined;
+                changes.push('accent reset');
               } else if (/^#[0-9a-f]{6}$/i.test(trimmed)) {
                 target.customAccent = trimmed;
+                changes.push(`accent ${trimmed}`);
               }
             }
+
+            const hasConfigPatch = act.config && typeof act.config === 'object';
+            const hasAppend = act.appendTo && typeof act.appendTo === 'object';
+            const hasRemove = act.removeFrom && typeof act.removeFrom === 'object';
+            if (hasConfigPatch || hasAppend || hasRemove) {
+              const { next: updatedCfg, summaryParts } = applyWidgetConfigMutation(
+                target.type,
+                target.config as unknown as Record<string, unknown>,
+                hasConfigPatch ? (act.config as Record<string, unknown>) : undefined,
+                hasAppend ? (act.appendTo as Record<string, unknown>) : undefined,
+                hasRemove ? (act.removeFrom as Record<string, unknown>) : undefined
+              );
+
+              if (
+                target.type === 'weather' &&
+                hasConfigPatch &&
+                typeof (act.config as Record<string, unknown>).locationName === 'string' &&
+                typeof (act.config as Record<string, unknown>).latitude !== 'number'
+              ) {
+                try {
+                  const geo = await bridge.searchWeatherLocations(
+                    String((act.config as Record<string, unknown>).locationName).trim()
+                  );
+                  if (geo[0]) {
+                    updatedCfg.locationName = [geo[0].name, geo[0].admin1, geo[0].country]
+                      .filter(Boolean)
+                      .join(', ');
+                    updatedCfg.latitude = geo[0].latitude;
+                    updatedCfg.longitude = geo[0].longitude;
+                  }
+                } catch {
+                  // ignore geocoding failure
+                }
+              }
+
+              target.config = updatedCfg as unknown as WidgetInstance['config'];
+              if (summaryParts.length > 0) {
+                changes.push(...summaryParts);
+              }
+            }
+
             logs.push({
               action: act.action,
               ok: true,
-              summary: `Updated "${target.title}" (${target.w}×${target.h} at col ${target.x}, row ${target.y}${target.hidden ? ', hidden' : ''})`,
+              summary:
+                changes.length > 0
+                  ? `Updated "${target.title}": ${changes.join(', ')}`
+                  : `Updated "${target.title}"`,
             });
           } else if (act.action === 'arrange_layout') {
             const page = getActivePageObj();
@@ -941,6 +1358,13 @@ function DashboardAppInner(): React.ReactElement {
               Math.max(min, Math.min(max, v));
             const changedLabels: string[] = [];
 
+            if (typeof act.userName === 'string') {
+              working.theme.userName = act.userName.trim();
+              changedLabels.push(
+                working.theme.userName ? `name "${working.theme.userName}"` : 'cleared name'
+              );
+            }
+
             if (typeof act.presetId === 'string') {
               const preset = THEME_PRESETS.find((p) => p.id === act.presetId);
               if (preset) {
@@ -948,6 +1372,10 @@ function DashboardAppInner(): React.ReactElement {
                   ...working.theme,
                   presetId: preset.id,
                   ...preset.values,
+                  uiStyle: 'glass',
+                  fontFamily: 'system',
+                  ambientScene: { type: 'none' },
+                  customCss: '',
                   customColors: {
                     ...working.theme.customColors,
                     enabled: false,
@@ -957,6 +1385,113 @@ function DashboardAppInner(): React.ReactElement {
                 };
                 changedLabels.push(`preset "${preset.name}"`);
               }
+            }
+            const validUiStyles = new Set<UiStylePreset>([
+              'glass',
+              'solid',
+              'neobrutal',
+              'retro-terminal',
+              'minimal',
+              'cozy-paper',
+              'neon-cyber',
+            ]);
+            if (typeof act.uiStyle === 'string' && validUiStyles.has(act.uiStyle as UiStylePreset)) {
+              working.theme.uiStyle = act.uiStyle as UiStylePreset;
+              working.theme.presetId = 'custom';
+              if (act.uiStyle === 'solid' || act.uiStyle === 'neobrutal' || act.uiStyle === 'cozy-paper') {
+                if (typeof act.windowOpacity !== 'number') working.theme.windowOpacity = 1;
+                if (typeof act.cardOpacity !== 'number') working.theme.cardOpacity = 0.98;
+                if (typeof act.glassBlur !== 'number') working.theme.glassBlur = 0;
+              }
+              changedLabels.push(`${act.uiStyle} style`);
+            }
+            const validFonts = new Set<FontFamilyPreset>(['system', 'rounded', 'serif', 'mono']);
+            if (typeof act.fontFamily === 'string' && validFonts.has(act.fontFamily as FontFamilyPreset)) {
+              working.theme.fontFamily = act.fontFamily as FontFamilyPreset;
+              changedLabels.push(`${act.fontFamily} font`);
+            }
+            if (act.ambientScene !== undefined) {
+              const validScenes = new Set<AmbientSceneType>([
+                'none',
+                'leaves',
+                'petals',
+                'snow',
+                'rain',
+                'fireflies',
+                'stars',
+                'bubbles',
+                'embers',
+                'matrix',
+                'custom-particles',
+              ]);
+              const validShapes = new Set<ParticleShape>([
+                'leaf',
+                'petal',
+                'circle',
+                'star',
+                'diamond',
+                'spark',
+                'line',
+                'emoji',
+              ]);
+              if (typeof act.ambientScene === 'string' && validScenes.has(act.ambientScene as AmbientSceneType)) {
+                working.theme.ambientScene = { type: act.ambientScene as AmbientSceneType };
+                changedLabels.push(`scene: ${act.ambientScene}`);
+              } else if (act.ambientScene && typeof act.ambientScene === 'object') {
+                const sc = act.ambientScene as Record<string, unknown>;
+                const sceneType =
+                  typeof sc.type === 'string' && validScenes.has(sc.type as AmbientSceneType)
+                    ? (sc.type as AmbientSceneType)
+                    : 'custom-particles';
+                const nextScene: AmbientSceneConfig = { type: sceneType };
+                if (Array.isArray(sc.colors)) {
+                  const cleanColors = sc.colors
+                    .map((c) => String(c ?? '').trim())
+                    .filter((c) => /^#[0-9a-f]{3,8}$/i.test(c) || /^rgba?\(/i.test(c))
+                    .slice(0, 10);
+                  if (cleanColors.length > 0) nextScene.colors = cleanColors;
+                }
+                if (Array.isArray(sc.emojis)) {
+                  const cleanEmojis = sc.emojis
+                    .map((e) => String(e ?? '').trim().slice(0, 6))
+                    .filter(Boolean)
+                    .slice(0, 10);
+                  if (cleanEmojis.length > 0) nextScene.emojis = cleanEmojis;
+                }
+                if (typeof sc.shape === 'string' && validShapes.has(sc.shape as ParticleShape)) {
+                  nextScene.shape = sc.shape as ParticleShape;
+                }
+                if (typeof sc.count === 'number' && Number.isFinite(sc.count)) {
+                  nextScene.count = Math.round(clamp(sc.count, 10, 160));
+                }
+                if (typeof sc.speed === 'number' && Number.isFinite(sc.speed)) {
+                  nextScene.speed = Number(clamp(sc.speed, 0.2, 3).toFixed(2));
+                }
+                if (typeof sc.size === 'number' && Number.isFinite(sc.size)) {
+                  nextScene.size = Math.round(clamp(sc.size, 4, 36));
+                }
+                if (
+                  sc.direction === 'down' ||
+                  sc.direction === 'up' ||
+                  sc.direction === 'left' ||
+                  sc.direction === 'right' ||
+                  sc.direction === 'float'
+                ) {
+                  nextScene.direction = sc.direction;
+                }
+                if (typeof sc.sway === 'number' && Number.isFinite(sc.sway)) {
+                  nextScene.sway = Number(clamp(sc.sway, 0, 2).toFixed(2));
+                }
+                if (typeof sc.opacity === 'number' && Number.isFinite(sc.opacity)) {
+                  nextScene.opacity = Number(clamp(sc.opacity, 0.15, 1).toFixed(2));
+                }
+                working.theme.ambientScene = nextScene;
+                changedLabels.push(`scene: ${sceneType}`);
+              }
+            }
+            if (typeof act.customCss === 'string') {
+              working.theme.customCss = sanitizeCustomCss(act.customCss);
+              changedLabels.push(working.theme.customCss.trim() ? 'custom CSS redesign' : 'cleared custom CSS');
             }
             if (act.colorMode === 'dark' || act.colorMode === 'light' || act.colorMode === 'system') {
               working.theme.colorMode = act.colorMode;
@@ -996,7 +1531,7 @@ function DashboardAppInner(): React.ReactElement {
               changedLabels.push(`card opacity ${Math.round(working.theme.cardOpacity * 100)}%`);
             }
             if (typeof act.borderRadius === 'number' && Number.isFinite(act.borderRadius)) {
-              working.theme.borderRadius = Math.round(clamp(act.borderRadius, 8, 28));
+              working.theme.borderRadius = Math.round(clamp(act.borderRadius, 0, 28));
               changedLabels.push(`radius ${working.theme.borderRadius}px`);
             }
             if (typeof act.gridGap === 'number' && Number.isFinite(act.gridGap)) {
@@ -1233,7 +1768,7 @@ function DashboardAppInner(): React.ReactElement {
         />
       ) : (
         <>
-          {/* Dynamic Background Layer */}
+          {/* Dynamic Background Layer + Animated Ambient Scene */}
           {config.theme.backgroundStyle === 'image' && config.theme.backgroundImage ? (
             <>
               <div
@@ -1245,6 +1780,10 @@ function DashboardAppInner(): React.ReactElement {
           ) : (
             <div className="app-bg" data-bg={config.theme.backgroundStyle} />
           )}
+          <AmbientSceneCanvas
+            scene={config.theme.ambientScene}
+            accentColor={config.theme.accentColor}
+          />
 
           <TopBar
             pages={config.pages}

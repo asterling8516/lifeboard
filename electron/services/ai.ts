@@ -17,6 +17,7 @@ export interface WidgetContextItem {
 }
 
 export interface AppStateSummaryForAi {
+  userName?: string;
   activePageName: string;
   pages: Array<{ id: string; name: string; widgetCount: number }>;
   activeWidgets: Array<{
@@ -30,11 +31,16 @@ export interface AppStateSummaryForAi {
     hidden?: boolean;
     hideHeader?: boolean;
     customAccent?: string;
+    configSummary?: Record<string, unknown>;
   }>;
   themePresetId: string;
   colorMode: string;
   accentColor: string;
   backgroundStyle?: string;
+  uiStyle?: string;
+  fontFamily?: string;
+  ambientSceneType?: string;
+  hasCustomCss?: boolean;
   glassIntensity?: string;
   glassBlur?: number;
   windowOpacity?: number;
@@ -69,6 +75,7 @@ export interface LifeboardAiAction {
     | 'clear_completed_tasks'
     | 'add_widget'
     | 'update_widget'
+    | 'configure_widget'
     | 'arrange_layout'
     | 'remove_widget'
     | 'add_page'
@@ -114,12 +121,17 @@ function buildSystemPrompt(req: AiChatRequest): string {
 
   if (req.appState) {
     const s = req.appState;
+    if (s.userName && s.userName.trim()) {
+      lines.push(
+        `The user's name is "${s.userName.trim()}". Address them naturally by name when greeting or chatting.`
+      );
+    }
     const widgetLines = s.activeWidgets
-      .map(
-        (w) =>
-          `${w.title} [id=${w.id}, type=${w.type}, grid=(x:${w.x},y:${w.y},w:${w.w},h:${w.h})${w.hidden ? ', hidden' : ''}${w.hideHeader ? ', noHeader' : ''}${w.customAccent ? `, accent=${w.customAccent}` : ''}]`
-      )
-      .join('; ');
+      .map((w) => {
+        const cfgStr = w.configSummary ? `, config=${JSON.stringify(w.configSummary)}` : '';
+        return `${w.title} [id=${w.id}, type=${w.type}, grid=(x:${w.x},y:${w.y},w:${w.w},h:${w.h})${w.hidden ? ', hidden' : ''}${w.hideHeader ? ', noHeader' : ''}${w.customAccent ? `, accent=${w.customAccent}` : ''}${cfgStr}]`;
+      })
+      .join('\n  - ');
     const cc = s.customColors;
     const customColorDesc = cc?.enabled
       ? ` | customColors(bg=${cc.background}, surface=${cc.surface}, accent2=${cc.accentSecondary}, text=${cc.textPrimary}, subtext=${cc.textSecondary}, border=${cc.border})`
@@ -127,9 +139,10 @@ function buildSystemPrompt(req: AiChatRequest): string {
     lines.push(
       '',
       '=== LIFEBOARD APP STATE ===',
+      `User name: ${s.userName?.trim() || '(not set)'}`,
       `Active page: "${s.activePageName}" | Pages: ${s.pages.map((p) => `"${p.name}" (${p.widgetCount} widgets)`).join(', ')}`,
-      `Widgets on this page (12-column bento grid, x=0..11, w=1..12, y>=0, h=1..12): ${widgetLines || 'None'}`,
-      `Appearance: preset=${s.themePresetId}, colorMode=${s.colorMode}, accent=${s.accentColor}, bg=${s.backgroundStyle ?? 'mesh'}, glass=${s.glassIntensity ?? 'frosted'} (blur=${s.glassBlur ?? 24}px, winOpacity=${s.windowOpacity ?? 0.76}, cardOpacity=${s.cardOpacity ?? 0.56}), radius=${s.borderRadius ?? 18}px, gridGap=${s.gridGap ?? 16}px, rowHeight=${s.rowHeight ?? 84}px, fontScale=${s.fontScale ?? 1}, topBar=${s.topBarMode ?? 'visible'}${customColorDesc}`,
+      `Widgets on this page (12-column bento grid, x=0..11, w=1..12, y>=0, h=1..12):\n  - ${widgetLines || 'None'}`,
+      `Appearance: preset=${s.themePresetId}, uiStyle=${s.uiStyle ?? 'glass'}, font=${s.fontFamily ?? 'system'}, scene=${s.ambientSceneType ?? 'none'}${s.hasCustomCss ? ' (+customCSS)' : ''}, colorMode=${s.colorMode}, accent=${s.accentColor}, bg=${s.backgroundStyle ?? 'mesh'}, glass=${s.glassIntensity ?? 'frosted'} (blur=${s.glassBlur ?? 24}px, winOpacity=${s.windowOpacity ?? 0.76}, cardOpacity=${s.cardOpacity ?? 0.56}), radius=${s.borderRadius ?? 18}px, gridGap=${s.gridGap ?? 16}px, rowHeight=${s.rowHeight ?? 84}px, fontScale=${s.fontScale ?? 1}, topBar=${s.topBarMode ?? 'visible'}${customColorDesc}`,
       `Window: mode=${s.windowMode}, alwaysOnTop=${s.alwaysOnTop}, minimizeToDock=${Boolean(s.minimizeToDock)}, dockEdge=${s.dockEdge}, dockPinned=${Boolean(s.dockPinned)}, dockAutoCollapse=${s.dockAutoCollapse !== false}`,
       'Available widget types: clock, weather, calendar, github, tasks, search, obsidian, whois, twitter, telegram, rss, audiobookshelf, n8n, socials, music, dice, focus, sysmon, servers, uptime, notes, ai-chat',
       'Available theme presets: liquid-glass, midnight-obsidian, aurora-borealis, cyber-dusk, solar-warmth, nordic-slate, daylight-frost',
@@ -165,17 +178,42 @@ function buildSystemPrompt(req: AiChatRequest): string {
         '- {"action":"complete_task","taskId":"optional","matchText":"substring of task title","done":true|false,"widgetId":"optional"}',
         '- {"action":"remove_task","taskId":"optional","matchText":"substring of task title","widgetId":"optional"}',
         '- {"action":"clear_completed_tasks","widgetId":"optional"}',
-        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|rss|audiobookshelf|n8n|socials|music|dice|focus|sysmon|servers|uptime|notes|ai-chat","title":"optional","x":0,"y":0,"w":4,"h":3,"customAccent":"#hex","hideHeader":false}',
-        '- {"action":"update_widget","widgetId":"optional","titleMatch":"optional","type":"optional","title":"optional","x":0,"y":0,"w":4,"h":3,"hidden":true|false,"hideHeader":true|false,"customAccent":"#hex or empty string to clear"} — Move, resize, rename, recolor, hide/show, or toggle header of an existing widget on the active page.',
+        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|rss|audiobookshelf|n8n|socials|music|dice|focus|sysmon|servers|uptime|notes|ai-chat","title":"optional","x":0,"y":0,"w":4,"h":3,"customAccent":"#hex","hideHeader":false,"config":{...optional initial widget config...}} — You can add AND immediately configure a widget in one step by supplying its config fields!',
+        '- {"action":"configure_widget","widgetId":"optional","titleMatch":"optional","type":"optional","config":{...fields to merge...},"appendTo":{"sources":[...],"repos":[...],"domains":[...],"worldClocks":[...],"targets":[...],"hosts":[...],"channels":[...],"macros":[...],"items":[...],"vaults":[...]},"removeFrom":{"sources":"match text or url or id"}} — Edit ANY widget’s settings/data! Use `config` to set/replace fields, `appendTo` to add items to an array without overwriting existing ones, and `removeFrom` to remove matching array items.',
+        '- {"action":"update_widget","widgetId":"optional","titleMatch":"optional","type":"optional","title":"optional","x":0,"y":0,"w":4,"h":3,"hidden":true|false,"hideHeader":true|false,"customAccent":"#hex or empty string to clear","config":{...optional...},"appendTo":{...optional...},"removeFrom":{...optional...}} — Move, resize, rename, recolor, hide/show, toggle header, or edit config of an existing widget on the active page.',
         '- {"action":"arrange_layout","strategy":"compact|two-column|three-column|focus-ai","widgets":[{"widgetId":"...","titleMatch":"optional","x":0,"y":0,"w":6,"h":4,"hidden":false,"customAccent":"#hex"}]} — Reorganize multiple widgets at once on the 12-column bento grid (supply either a strategy OR an explicit widgets array with non-overlapping x,y,w,h coordinates).',
         '- {"action":"remove_widget","widgetId":"optional","titleMatch":"optional"}',
         '- {"action":"add_page","name":"Page Name"}',
         '- {"action":"switch_page","name":"Page Name"}',
-        '- {"action":"set_theme","presetId":"liquid-glass|midnight-obsidian|aurora-borealis|cyber-dusk|solar-warmth|nordic-slate|daylight-frost","colorMode":"dark|light|system","accentColor":"#hex","backgroundStyle":"mesh|aurora|dots|solid","glassIntensity":"standard|frosted|liquid","glassBlur":24,"windowOpacity":0.76,"cardOpacity":0.56,"borderRadius":18,"gridGap":16,"rowHeight":84,"fontScale":1,"topBarMode":"visible|auto-hide|hidden","customColors":{"enabled":true,"background":"#hex","surface":"#hex","accentSecondary":"#hex","textPrimary":"#hex","textSecondary":"#hex","border":"#hex"}} — Full control over themes, custom color palettes, glass look, spacing, font size, and top bar visibility/auto-hide. Include only the fields you want to change.',
+        '- {"action":"set_theme","userName":"optional user name","presetId":"liquid-glass|midnight-obsidian|aurora-borealis|cyber-dusk|solar-warmth|nordic-slate|daylight-frost","uiStyle":"glass|solid|neobrutal|retro-terminal|minimal|cozy-paper|neon-cyber","fontFamily":"system|rounded|serif|mono","colorMode":"dark|light|system","accentColor":"#hex","backgroundStyle":"mesh|aurora|dots|solid","glassIntensity":"standard|frosted|liquid","glassBlur":24,"windowOpacity":0.76,"cardOpacity":0.56,"borderRadius":18,"gridGap":16,"rowHeight":84,"fontScale":1,"topBarMode":"visible|auto-hide|hidden","customColors":{"enabled":true,"background":"#hex","surface":"#hex","accentSecondary":"#hex","textPrimary":"#hex","textSecondary":"#hex","border":"#hex"},"ambientScene":{"type":"none|leaves|petals|snow|rain|fireflies|stars|bubbles|embers|matrix|custom-particles","colors":["#ea580c","#d97706"],"emojis":["optional custom emojis"],"shape":"leaf|petal|circle|star|diamond|spark|line|emoji","count":40,"speed":1,"size":14,"direction":"down|up|left|right|float","sway":1,"opacity":0.75},"customCss":"optional CSS rules targeting .app-bg, .widget-card, .widget-header, .widget-title, .top-bar, .item-card, .btn, .pill, .clock-time, .dock-capsule (no @import or remote URLs)"} — Full creative redesign engine! Combine uiStyle, fontFamily, customColors, ambientScene, and customCss to build ANY visual aesthetic the user imagines (e.g., solid autumn with floating leaves, CRT hacker terminal with matrix rain, pastel cherry blossom paper, underwater bubbles & fish, neo-brutalist studio, synthwave neon, etc.). Pass customCss:"" and ambientScene:{"type":"none"} to clear.',
         '- {"action":"set_window_mode","mode":"full|dock","alwaysOnTop":true|false,"minimizeToDock":true|false,"dockEdge":"left|right|bottom","dockPinned":true|false,"dockAutoCollapse":true|false,"dockExpandedWidth":520,"dockExpandedHeight":500,"dockRailWidth":62}',
-        '- {"action":"create_obsidian_note","title":"...","content":"...","tags":["optional"]}',
-        '- {"action":"append_obsidian_daily","text":"..."}',
-        '- {"action":"open_url","url":"https://..."}'
+        '- {"action":"create_obsidian_note","title":"...","content":"...","tags":["optional"],"vaultName":"optional"}',
+        '- {"action":"append_obsidian_daily","text":"...","vaultName":"optional"}',
+        '- {"action":"open_url","url":"https://..."}',
+        '',
+        'Widget config schemas (for `add_widget.config`, `configure_widget`, and `update_widget`):',
+        '- rss: { sources: [{ name, url, color:"#38bdf8", enabled:true }], maxItems:25, refreshMinutes:15 }',
+        '- clock: { use24Hour:bool, showSeconds:bool, showDate:bool, showWeekNumber:bool, showGreeting:bool, worldClocks: [{ label, timeZone:"America/New_York" }] }',
+        '- weather: { locationName:"City, State", latitude:number, longitude:number, units:"imperial"|"metric", refreshMinutes:15, showHourly:bool, showDaily:bool }',
+        '- calendar: { sources: [{ name, type:"ics-url"|"caldav", url, color:"#38bdf8", enabled:true }], defaultView:"agenda"|"month"|"today", daysAhead:30, use24Hour:bool }',
+        '- github: { username:"handle", repos: ["owner/repo"], refreshMinutes:10, defaultTab:"repos"|"commits"|"prs"|"issues" }',
+        '- notes: { mode:"checklist"|"text", text:"...", items: [{ text, done:false }] }',
+        '- tasks: { items: [{ title, priority:"low"|"medium"|"high", dueDate:"YYYY-MM-DD", category, done:false }], defaultFilter:"active"|"completed"|"all" }',
+        '- whois: { provider:"whoisjson.com"|"whoisjsonapi.com", domains: ["example.com"], alertDays:30|60|90, refreshSchedule:"daily"|"weekly"|"monthly"|"manual", maxCallsPerMinute:20 }',
+        '- twitter: { mode:"rss"|"api", username:"handle", rssUrl:"https://...", maxItems:12, refreshMinutes:15 }',
+        '- telegram: { mode:"public-channels"|"bot-api", channels: ["channelname"], chatIdFilter:"", maxItems:15, refreshMinutes:5 }',
+        '- obsidian: { vaults: [{ name, path, quickNoteFolder:"", dailyNotesFolder:"" }], activeVaultId:"all", defaultTags:"quick-note", maxNotes:20, openInObsidianAfterCreate:bool }',
+        '- search: { defaultAction:"inline"|"browser", maxResults:6 }',
+        '- audiobookshelf: { serverUrl:"https://...", limit:8, refreshMinutes:15, defaultTab:"in-progress"|"recent" }',
+        '- n8n: { serverUrl:"https://...", limit:20, refreshMinutes:3, defaultTab:"executions"|"workflows" }',
+        '- socials: { mode:"embedded"|"discord-bot"|"discord-webhook", activeApp:"discord-web"|"whatsapp"|"telegram-web"|"messenger"|"slack"|"bluesky"|"custom", customUrl:"", discordChannelId:"", discordChannelName:"", webhookUsername:"Lifeboard" }',
+        '- music: { activeService:"youtube-music"|"spotify"|"apple-music"|"soundcloud"|"custom", customUrl:"" }',
+        '- dice: { characterName:"...", autoPostDiscord:bool, macros: [{ label:"Fireball", formula:"8d6" }] }',
+        '- focus: { focusMinutes:25, shortBreakMinutes:5, longBreakMinutes:15, longBreakInterval:4, enableSound:bool, enableNotifications:bool }',
+        '- sysmon: { refreshSeconds:3, showDisks:bool, showNetwork:bool }',
+        '- uptime: { targets: [{ name, url:"https://...", expectedStatus:200 }], refreshSeconds:60 }',
+        '- servers: { hosts: [{ name, protocol:"lifeboard-agent"|"proxmox"|"glances"|"netdata", url:"http://...", username:"", proxmoxNode:"", allowSelfSigned:false }], refreshSeconds:15, showProxmoxGuests:bool }',
+        '- ai-chat: { customSystemPrompt:"...", showQuickPrompts:bool, allowWebSearch:bool, allowAppActions:bool }'
       );
     }
     lines.push('=== END ACTIONS ===');

@@ -164,11 +164,19 @@ body,
 .app-bg {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   border-radius: inherit;
   background-color: rgba(var(--bg-base-rgb), var(--window-alpha));
   transition: background 250ms ease;
+}
+
+.ambient-scene-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
 }
 
 .app-bg[data-bg='mesh'] {
@@ -195,7 +203,7 @@ body,
 .app-bg-image {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   background-size: cover;
   background-position: center;
@@ -204,7 +212,7 @@ body,
 .app-bg-scrim {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   pointer-events: none;
   background: rgba(5, 8, 16, var(--bg-dim, 0.45));
 }
@@ -1360,6 +1368,134 @@ dialog.lb-dialog::backdrop {
   .bento-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
+}
+
+/* Typography Presets */
+:root[data-font='rounded'] {
+  font-family: 'Nunito', 'Quicksand', 'Segoe UI Rounded', ui-rounded, 'SF Pro Rounded', 'Segoe UI', system-ui, sans-serif;
+}
+
+:root[data-font='serif'] {
+  font-family: 'Georgia', 'Cambria', 'Iowan Old Style', 'Palatino Linotype', serif;
+}
+
+:root[data-font='mono'] {
+  font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', ui-monospace, Consolas, monospace;
+}
+
+/* Complete UI Style Architectures (selectable in Customize or by Lifeboard AI) */
+:root[data-ui-style='solid'] .widget-card,
+:root[data-ui-style='solid'] .top-bar,
+:root[data-ui-style='solid'] dialog.lb-dialog {
+  background: rgb(var(--surface-rgb));
+  backdrop-filter: none;
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-ui-style='solid'] .widget-card::before {
+  display: none;
+}
+
+:root[data-ui-style='neobrutal'] .widget-card {
+  background: rgb(var(--surface-rgb));
+  backdrop-filter: none;
+  border: 2.5px solid color-mix(in oklab, var(--text-primary) 85%, transparent);
+  box-shadow: 5px 5px 0 color-mix(in oklab, var(--accent) 90%, transparent);
+}
+
+:root[data-ui-style='neobrutal'] .widget-card::before {
+  display: none;
+}
+
+:root[data-ui-style='neobrutal'] .top-bar {
+  background: rgb(var(--surface-rgb));
+  backdrop-filter: none;
+  border-bottom: 2.5px solid color-mix(in oklab, var(--text-primary) 85%, transparent);
+}
+
+:root[data-ui-style='neobrutal'] .btn,
+:root[data-ui-style='neobrutal'] .item-card {
+  border-width: 1.5px;
+  border-color: color-mix(in oklab, var(--text-primary) 55%, transparent);
+}
+
+:root[data-ui-style='retro-terminal'] .widget-card {
+  background: rgba(var(--surface-rgb), max(0.86, var(--card-alpha)));
+  backdrop-filter: none;
+  border: 1px solid color-mix(in oklab, var(--accent) 62%, transparent);
+  box-shadow:
+    0 0 18px -6px color-mix(in oklab, var(--accent) 42%, transparent),
+    inset 0 0 24px -16px color-mix(in oklab, var(--accent) 35%, transparent);
+}
+
+:root[data-ui-style='retro-terminal'] .widget-card::before {
+  display: none;
+}
+
+:root[data-ui-style='retro-terminal'] .widget-title {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.82rem;
+}
+
+:root[data-ui-style='retro-terminal'] .app-shell.mode-full::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.08) 0px,
+    rgba(0, 0, 0, 0.08) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.45;
+}
+
+:root[data-ui-style='minimal'] .widget-card {
+  background: rgba(var(--surface-rgb), max(0.76, var(--card-alpha)));
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+:root[data-ui-style='minimal'] .widget-card::before {
+  display: none;
+}
+
+:root[data-ui-style='minimal'] .widget-header {
+  border-bottom-color: transparent;
+}
+
+:root[data-ui-style='cozy-paper'] .widget-card {
+  background: rgba(var(--surface-rgb), max(0.92, var(--card-alpha)));
+  backdrop-filter: none;
+  border: 1px solid color-mix(in oklab, var(--text-primary) 16%, transparent);
+  box-shadow:
+    0 10px 26px -12px rgba(0, 0, 0, 0.25),
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 10%, transparent);
+}
+
+:root[data-ui-style='cozy-paper'] .widget-card::before {
+  display: none;
+}
+
+:root[data-ui-style='neon-cyber'] .widget-card {
+  background: linear-gradient(
+    160deg,
+    rgba(var(--surface-rgb), max(0.78, var(--card-alpha))) 0%,
+    rgba(var(--bg-base-rgb), 0.9) 100%
+  );
+  border: 1px solid color-mix(in oklab, var(--accent) 68%, transparent);
+  box-shadow:
+    0 0 22px -8px color-mix(in oklab, var(--accent) 55%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--accent-2) 45%, transparent);
+}
+
+:root[data-ui-style='neon-cyber'] .widget-header {
+  border-bottom: 1px solid color-mix(in oklab, var(--accent) 35%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

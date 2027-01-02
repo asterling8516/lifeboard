@@ -96,6 +96,7 @@ export const AiChatWidget: React.FC<WidgetComponentProps<AiChatWidgetConfig>> = 
   onUpdateConfig,
   onOpenSettings,
   globalAi,
+  userName,
 }) => {
   const { snapshots } = useDashboardContextBus();
   const { appState, executeAiActions } = useAppActionBus();
@@ -323,8 +324,8 @@ export const AiChatWidget: React.FC<WidgetComponentProps<AiChatWidgetConfig>> = 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.84rem' }}>
               <Sparkles size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
               <span>
-                Ask about your dashboard, search the web, manage your tasks, or control Lifeboard
-                (widgets, themes, dock mode, Obsidian notes).
+                {userName ? `Hi ${userName}! ` : ''}Ask about your dashboard, search the web, manage
+                tasks, or configure any widget, theme, or layout.
               </span>
             </div>
 
