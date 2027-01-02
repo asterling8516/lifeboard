@@ -86,6 +86,7 @@ type DockEdge = 'left' | 'right' | 'bottom';
 interface WindowSettings {
   mode: 'full' | 'dock';
   alwaysOnTop: boolean;
+  minimizeToDock: boolean;
   dockEdge: DockEdge;
   dockExpandedWidth: number;
   dockExpandedHeight: number;
@@ -120,6 +121,7 @@ let mainWindow: BrowserWindow | null = null;
 let winSettings: WindowSettings = {
   mode: 'full',
   alwaysOnTop: false,
+  minimizeToDock: false,
   dockEdge: 'right',
   dockExpandedWidth: 520,
   dockExpandedHeight: 500,
@@ -449,6 +451,18 @@ function createWindow(): void {
     void mainWindow.loadFile(join(__dirname, '..', 'dist', 'index.html'));
   }
 
+  mainWindow.on('minimize', () => {
+    if (winSettings.mode === 'full' && winSettings.minimizeToDock) {
+      setImmediate(() => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (mainWindow.isMinimized()) {
+          mainWindow.restore();
+        }
+        applyWindowSettings({ mode: 'dock' });
+      });
+    }
+  });
+
   mainWindow.on('closed', () => {
     stopHoverPoller();
     mainWindow = null;
@@ -475,7 +489,11 @@ function registerIpcHandlers(): void {
   ipcMain.handle('window:action', (_ev, action: 'minimize' | 'maximize' | 'close') => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (action === 'minimize') {
+      if (winSettings.mode === 'full' && winSettings.minimizeToDock) {
+        return applyWindowSettings({ mode: 'dock' });
+      }
       mainWindow.minimize();
+      return getRuntimeState();
     } else if (action === 'close') {
       mainWindow.close();
     } else if (action === 'maximize' && winSettings.mode === 'full') {

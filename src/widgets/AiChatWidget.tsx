@@ -27,9 +27,9 @@ import type { WidgetComponentProps, WidgetSettingsProps } from './registry';
 
 const QUICK_PROMPTS = [
   'Give me a briefing from my dashboard & tasks.',
-  'Add a high-priority task to review my calendar & emails today.',
+  'Switch to Liquid Glass with an auto-hiding top bar.',
+  'Rearrange my widgets into a clean, balanced layout.',
   'Search the web for today’s top tech headlines.',
-  'What is on my schedule and GitHub repos right now?',
 ];
 
 // Safe React-node markdown renderer (no dangerouslySetInnerHTML)

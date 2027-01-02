@@ -313,6 +313,8 @@ export interface DashboardPage {
 }
 
 export type BackgroundStyle = 'mesh' | 'aurora' | 'dots' | 'solid' | 'image';
+export type GlassIntensity = 'standard' | 'frosted' | 'liquid';
+export type TopBarMode = 'visible' | 'auto-hide' | 'hidden';
 
 export interface CustomColorsConfig {
   enabled: boolean;
@@ -332,13 +334,16 @@ export interface ThemeConfig {
   backgroundStyle: BackgroundStyle;
   backgroundImage?: string;
   backgroundDim: number; // 0 - 0.85
-  glassBlur: number; // px (0 - 32)
-  cardOpacity: number; // 0.35 - 0.98
+  glassBlur: number; // px (0 - 36)
+  glassIntensity?: GlassIntensity;
+  windowOpacity?: number; // 0.25 - 1.0 (translucent desktop glass backdrop)
+  cardOpacity: number; // 0.22 - 0.98
   borderRadius: number; // px (8 - 28)
   gridGap: number; // px (8 - 28)
   rowHeight: number; // px (64 - 120)
   fontScale: number; // 0.85 - 1.2
   showTopBar: boolean;
+  topBarMode?: TopBarMode;
   userName: string;
 }
 
@@ -364,6 +369,7 @@ export interface DisplayInfo {
 export interface WindowSettingsConfig {
   mode: 'full' | 'dock';
   alwaysOnTop: boolean;
+  minimizeToDock?: boolean;
   dockEdge: DockEdge;
   dockExpandedWidth: number; // px (380 - 1100) for left/right dock
   dockExpandedHeight: number; // px (320 - 860) for bottom dock
@@ -821,13 +827,38 @@ export interface RemoteServersResponse {
 export interface AppStateSummaryForAi {
   activePageName: string;
   pages: Array<{ id: string; name: string; widgetCount: number }>;
-  activeWidgets: Array<{ id: string; type: string; title: string }>;
+  activeWidgets: Array<{
+    id: string;
+    type: string;
+    title: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    hidden?: boolean;
+    hideHeader?: boolean;
+    customAccent?: string;
+  }>;
   themePresetId: string;
   colorMode: string;
   accentColor: string;
+  backgroundStyle?: string;
+  glassIntensity?: string;
+  glassBlur?: number;
+  windowOpacity?: number;
+  cardOpacity?: number;
+  borderRadius?: number;
+  gridGap?: number;
+  rowHeight?: number;
+  fontScale?: number;
+  topBarMode?: string;
+  customColors?: CustomColorsConfig;
   windowMode: 'full' | 'dock';
   alwaysOnTop: boolean;
+  minimizeToDock?: boolean;
   dockEdge: DockEdge;
+  dockPinned?: boolean;
+  dockAutoCollapse?: boolean;
 }
 
 export interface LifeboardAiAction {
@@ -837,6 +868,8 @@ export interface LifeboardAiAction {
     | 'remove_task'
     | 'clear_completed_tasks'
     | 'add_widget'
+    | 'update_widget'
+    | 'arrange_layout'
     | 'remove_widget'
     | 'add_page'
     | 'switch_page'

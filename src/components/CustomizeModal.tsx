@@ -31,10 +31,12 @@ import type {
   BackgroundStyle,
   DisplayInfo,
   DockEdge,
+  GlassIntensity,
   SyncProviderType,
   SyncSettingsConfig,
   SyncStatusResult,
   ThemeConfig,
+  TopBarMode,
   UpdaterState,
   WindowSettingsConfig,
 } from '../types/dashboard';
@@ -509,32 +511,70 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                 </div>
               ) : (
                 <label className="field-label">
-                  Card Transparency ({Math.round(theme.cardOpacity * 100)}%)
-                  <input
-                    type="range"
-                    min={0.35}
-                    max={0.98}
-                    step={0.02}
-                    value={theme.cardOpacity}
-                    onChange={(e) => onUpdateTheme({ cardOpacity: Number(e.target.value) })}
-                  />
+                  Glass Style
+                  <select
+                    className="select"
+                    value={theme.glassIntensity ?? 'frosted'}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        glassIntensity: e.target.value as GlassIntensity,
+                        presetId: 'custom',
+                      })
+                    }
+                  >
+                    <option value="standard">Subtle Glass</option>
+                    <option value="frosted">Frosted Glass</option>
+                    <option value="liquid">Liquid Glass (Specular Rim)</option>
+                  </select>
                 </label>
               )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
               <label className="field-label">
+                Window Opacity ({Math.round((theme.windowOpacity ?? 0.76) * 100)}%)
+                <input
+                  type="range"
+                  min={0.25}
+                  max={1}
+                  step={0.02}
+                  value={theme.windowOpacity ?? 0.76}
+                  onChange={(e) =>
+                    onUpdateTheme({ windowOpacity: Number(e.target.value), presetId: 'custom' })
+                  }
+                />
+              </label>
+
+              <label className="field-label">
+                Card Opacity ({Math.round(theme.cardOpacity * 100)}%)
+                <input
+                  type="range"
+                  min={0.22}
+                  max={0.98}
+                  step={0.02}
+                  value={theme.cardOpacity}
+                  onChange={(e) =>
+                    onUpdateTheme({ cardOpacity: Number(e.target.value), presetId: 'custom' })
+                  }
+                />
+              </label>
+
+              <label className="field-label">
                 Glass Blur ({theme.glassBlur}px)
                 <input
                   type="range"
                   min={0}
-                  max={32}
+                  max={36}
                   step={1}
                   value={theme.glassBlur}
-                  onChange={(e) => onUpdateTheme({ glassBlur: Number(e.target.value) })}
+                  onChange={(e) =>
+                    onUpdateTheme({ glassBlur: Number(e.target.value), presetId: 'custom' })
+                  }
                 />
               </label>
+            </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
               <label className="field-label">
                 Corner Radius ({theme.borderRadius}px)
                 <input
@@ -571,6 +611,30 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                     onChange={(e) => onUpdateTheme({ fontScale: Number(e.target.value) })}
                   />
                 </label>
+              )}
+
+              {theme.backgroundStyle === 'image' ? (
+                <label className="field-label">
+                  Glass Style
+                  <select
+                    className="select"
+                    value={theme.glassIntensity ?? 'frosted'}
+                    onChange={(e) =>
+                      onUpdateTheme({
+                        glassIntensity: e.target.value as GlassIntensity,
+                        presetId: 'custom',
+                      })
+                    }
+                  >
+                    <option value="standard">Subtle Glass</option>
+                    <option value="frosted">Frosted Glass</option>
+                    <option value="liquid">Liquid Glass (Specular Rim)</option>
+                  </select>
+                </label>
+              ) : (
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', alignSelf: 'end', paddingBottom: 4 }}>
+                  Lower Window &amp; Card Opacity with Liquid Glass to see your desktop softly shine through.
+                </div>
               )}
             </div>
           </div>
@@ -712,7 +776,7 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                   <div>
                     <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>Hover Expand / Auto-Collapse</div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                      Expand when mouse hovers the vertical rail; collapse when mouse leaves.
+                      Expand when mouse hovers the rail; collapse when mouse leaves.
                     </div>
                   </div>
                   <input
@@ -722,6 +786,20 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
                   />
                 </label>
               </div>
+
+              <label className="field-row item-card">
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>Minimize to Hover-Rail Dock</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    When ON, clicking Minimize snaps Lifeboard into your Hover-Rail Dock instead of the taskbar. Turn OFF for standard minimize.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(win.minimizeToDock)}
+                  onChange={(e) => onUpdateWindow({ minimizeToDock: e.target.checked })}
+                />
+              </label>
 
               <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                 Tip: Press <code>Ctrl+Shift+L</code> from any app to toggle or summon Lifeboard.
@@ -764,19 +842,28 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
               </label>
             </div>
 
-            <label className="field-row item-card">
-              <div>
-                <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Show Top Navigation Bar</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  Hide for a pure wall-display kiosk view (floating controls appear top-right).
+            <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="field-row">
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Top Navigation Bar</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                    Keep it pinned, auto-hide so it slides down when you hover the top edge, or hide it completely. Press <code>Ctrl+Shift+B</code> anytime to cycle modes.
+                  </div>
                 </div>
               </div>
-              <input
-                type="checkbox"
-                checked={theme.showTopBar}
-                onChange={(e) => onUpdateTheme({ showTopBar: e.target.checked })}
-              />
-            </label>
+              <select
+                className="select"
+                value={theme.topBarMode ?? (theme.showTopBar ? 'visible' : 'hidden')}
+                onChange={(e) => {
+                  const next = e.target.value as TopBarMode;
+                  onUpdateTheme({ topBarMode: next, showTopBar: next !== 'hidden' });
+                }}
+              >
+                <option value="visible">Always Visible</option>
+                <option value="auto-hide">Auto-Hide (Slide Down on Top-Edge Hover)</option>
+                <option value="hidden">Hidden (Minimal Corner Pill)</option>
+              </select>
+            </div>
           </div>
         ) : null}
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownCircle,
   Check,
@@ -11,6 +11,8 @@ import {
   Minus,
   Palette,
   PanelRightClose,
+  PanelTop,
+  PanelTopClose,
   Pin,
   PinOff,
   Plus,
@@ -19,15 +21,16 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { DashboardPage, UpdaterState } from '../types/dashboard';
+import type { DashboardPage, TopBarMode, UpdaterState } from '../types/dashboard';
 
 interface TopBarProps {
   pages: DashboardPage[];
   activePageId: string;
   editMode: boolean;
-  showTopBar: boolean;
+  topBarMode: TopBarMode;
   userName: string;
   alwaysOnTop: boolean;
+  minimizeToDock: boolean;
   isMaximized: boolean;
   updater: UpdaterState;
   syncEnabled: boolean;
@@ -37,6 +40,7 @@ interface TopBarProps {
   onRenamePage: (pageId: string, name: string) => void;
   onDeletePage: (pageId: string) => void;
   onToggleEditMode: () => void;
+  onChangeTopBarMode: (mode: TopBarMode) => void;
   onToggleAlwaysOnTop: () => void;
   onEnterDockMode: () => void;
   onWindowAction: (action: 'minimize' | 'maximize' | 'close') => void;
@@ -50,9 +54,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   pages,
   activePageId,
   editMode,
-  showTopBar,
+  topBarMode,
   userName,
   alwaysOnTop,
+  minimizeToDock,
   isMaximized,
   updater,
   syncEnabled,
@@ -62,6 +67,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onRenamePage,
   onDeletePage,
   onToggleEditMode,
+  onChangeTopBarMode,
   onToggleAlwaysOnTop,
   onEnterDockMode,
   onWindowAction,
@@ -74,10 +80,56 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [newPageName, setNewPageName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [autoHideRevealed, setAutoHideRevealed] = useState(false);
+  const hideTimerRef = useRef<number | null>(null);
 
-  if (!showTopBar) {
+  const clearHideTimer = () => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  };
+
+  const revealBar = () => {
+    clearHideTimer();
+    setAutoHideRevealed(true);
+  };
+
+  const scheduleHideBar = () => {
+    clearHideTimer();
+    hideTimerRef.current = window.setTimeout(() => {
+      setAutoHideRevealed(false);
+      hideTimerRef.current = null;
+    }, 280);
+  };
+
+  useEffect(() => {
+    return () => clearHideTimer();
+  }, []);
+
+  useEffect(() => {
+    if (topBarMode !== 'auto-hide') {
+      clearHideTimer();
+      setAutoHideRevealed(false);
+    }
+  }, [topBarMode]);
+
+  const minimizeTitle = minimizeToDock
+    ? 'Minimize to Hover-Rail Dock'
+    : 'Minimize window';
+
+  if (topBarMode === 'hidden') {
     return (
       <div className="floating-controls" role="toolbar" aria-label="Dashboard controls">
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => onChangeTopBarMode('visible')}
+          title="Show Top Bar (Ctrl+Shift+B)"
+          aria-label="Show Top Bar"
+        >
+          <PanelTop size={14} />
+        </button>
         <button
           type="button"
           className={`btn btn-sm ${editMode ? 'btn-primary' : 'btn-ghost'}`}
@@ -92,6 +144,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="btn btn-sm btn-ghost"
           onClick={onOpenCatalog}
           title="Add Widget"
+          aria-label="Add Widget"
         >
           <Plus size={14} />
         </button>
@@ -100,6 +153,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className={`btn btn-sm ${alwaysOnTop ? 'btn-primary' : 'btn-ghost'}`}
           onClick={onToggleAlwaysOnTop}
           title={alwaysOnTop ? 'Always On Top enabled' : 'Pin Always On Top'}
+          aria-label="Toggle Always On Top"
         >
           {alwaysOnTop ? <Pin size={14} /> : <PinOff size={14} />}
         </button>
@@ -108,6 +162,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="btn btn-sm btn-ghost"
           onClick={onEnterDockMode}
           title="Collapse to Hover Rail Dock"
+          aria-label="Collapse to Hover Rail Dock"
         >
           <PanelRightClose size={14} />
         </button>
@@ -116,8 +171,27 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="btn btn-sm btn-ghost"
           onClick={onOpenCustomize}
           title="Customize & Settings"
+          aria-label="Customize and Settings"
         >
           <SlidersHorizontal size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => onWindowAction('minimize')}
+          title={minimizeTitle}
+          aria-label={minimizeTitle}
+        >
+          <Minus size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost window-close-btn"
+          onClick={() => onWindowAction('close')}
+          title="Close"
+          aria-label="Close window"
+        >
+          <X size={14} />
         </button>
       </div>
     );
@@ -141,7 +215,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     setRenamingId(null);
   };
 
-  return (
+  const headerContent = (
     <header className="top-bar">
       <div className="top-bar-left">
         <div className="brand-badge">
@@ -291,6 +365,22 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
+          className={`btn btn-icon${topBarMode === 'auto-hide' ? ' btn-primary' : ''}`}
+          onClick={() =>
+            onChangeTopBarMode(topBarMode === 'auto-hide' ? 'visible' : 'auto-hide')
+          }
+          title={
+            topBarMode === 'auto-hide'
+              ? 'Auto-Hide Top Bar active — click to pin always visible (Ctrl+Shift+B)'
+              : 'Auto-Hide Top Bar — slides up & reveals when hovering the top edge (Ctrl+Shift+B)'
+          }
+          aria-label="Toggle Auto-Hide Top Bar"
+        >
+          {topBarMode === 'auto-hide' ? <PanelTop size={14} /> : <PanelTopClose size={14} />}
+        </button>
+
+        <button
+          type="button"
           className={`btn btn-icon${alwaysOnTop ? ' btn-primary' : ''}`}
           onClick={onToggleAlwaysOnTop}
           title={alwaysOnTop ? 'Always On Top (active — click to unpin)' : 'Keep Always On Top of all apps'}
@@ -303,7 +393,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className="btn"
           onClick={onEnterDockMode}
-          title="Collapse into floating vertical hover-rail docked on screen edge (Ctrl+Shift+L)"
+          title="Collapse into floating hover-rail docked on screen edge (Ctrl+Shift+L)"
         >
           <PanelRightClose size={15} />
           <span>Dock Rail</span>
@@ -314,8 +404,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             className="btn btn-icon btn-ghost"
             onClick={() => onWindowAction('minimize')}
-            title="Minimize"
-            aria-label="Minimize window"
+            title={minimizeTitle}
+            aria-label={minimizeTitle}
           >
             <Minus size={14} />
           </button>
@@ -341,4 +431,33 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
     </header>
   );
+
+  if (topBarMode === 'auto-hide') {
+    const isRevealed = autoHideRevealed || editMode || creatingPage || Boolean(renamingId);
+    return (
+      <>
+        <div
+          className="top-bar-autohide-zone"
+          onMouseEnter={revealBar}
+        >
+          <button
+            type="button"
+            className="top-bar-autohide-handle"
+            aria-label="Reveal top bar"
+            title="Hover or click to slide down top bar (Ctrl+Shift+B)"
+            onClick={revealBar}
+          />
+        </div>
+        <div
+          className={`top-bar-autohide-shell${isRevealed ? ' revealed' : ''}`}
+          onMouseEnter={revealBar}
+          onMouseLeave={scheduleHideBar}
+        >
+          {headerContent}
+        </div>
+      </>
+    );
+  }
+
+  return headerContent;
 };

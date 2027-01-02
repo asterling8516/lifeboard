@@ -19,13 +19,46 @@ export interface WidgetContextItem {
 export interface AppStateSummaryForAi {
   activePageName: string;
   pages: Array<{ id: string; name: string; widgetCount: number }>;
-  activeWidgets: Array<{ id: string; type: string; title: string }>;
+  activeWidgets: Array<{
+    id: string;
+    type: string;
+    title: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    hidden?: boolean;
+    hideHeader?: boolean;
+    customAccent?: string;
+  }>;
   themePresetId: string;
   colorMode: string;
   accentColor: string;
+  backgroundStyle?: string;
+  glassIntensity?: string;
+  glassBlur?: number;
+  windowOpacity?: number;
+  cardOpacity?: number;
+  borderRadius?: number;
+  gridGap?: number;
+  rowHeight?: number;
+  fontScale?: number;
+  topBarMode?: string;
+  customColors?: {
+    enabled: boolean;
+    background: string;
+    surface: string;
+    textPrimary: string;
+    textSecondary: string;
+    border: string;
+    accentSecondary: string;
+  };
   windowMode: 'full' | 'dock';
   alwaysOnTop: boolean;
+  minimizeToDock?: boolean;
   dockEdge: 'left' | 'right' | 'bottom';
+  dockPinned?: boolean;
+  dockAutoCollapse?: boolean;
 }
 
 export interface LifeboardAiAction {
@@ -35,6 +68,8 @@ export interface LifeboardAiAction {
     | 'remove_task'
     | 'clear_completed_tasks'
     | 'add_widget'
+    | 'update_widget'
+    | 'arrange_layout'
     | 'remove_widget'
     | 'add_page'
     | 'switch_page'
@@ -79,15 +114,25 @@ function buildSystemPrompt(req: AiChatRequest): string {
 
   if (req.appState) {
     const s = req.appState;
+    const widgetLines = s.activeWidgets
+      .map(
+        (w) =>
+          `${w.title} [id=${w.id}, type=${w.type}, grid=(x:${w.x},y:${w.y},w:${w.w},h:${w.h})${w.hidden ? ', hidden' : ''}${w.hideHeader ? ', noHeader' : ''}${w.customAccent ? `, accent=${w.customAccent}` : ''}]`
+      )
+      .join('; ');
+    const cc = s.customColors;
+    const customColorDesc = cc?.enabled
+      ? ` | customColors(bg=${cc.background}, surface=${cc.surface}, accent2=${cc.accentSecondary}, text=${cc.textPrimary}, subtext=${cc.textSecondary}, border=${cc.border})`
+      : '';
     lines.push(
       '',
       '=== LIFEBOARD APP STATE ===',
       `Active page: "${s.activePageName}" | Pages: ${s.pages.map((p) => `"${p.name}" (${p.widgetCount} widgets)`).join(', ')}`,
-      `Active widgets on this page: ${s.activeWidgets.map((w) => `${w.title} [id=${w.id}, type=${w.type}]`).join('; ') || 'None'}`,
-      `Appearance: preset=${s.themePresetId}, mode=${s.colorMode}, accent=${s.accentColor}`,
-      `Window: mode=${s.windowMode}, alwaysOnTop=${s.alwaysOnTop}, dockEdge=${s.dockEdge}`,
+      `Widgets on this page (12-column bento grid, x=0..11, w=1..12, y>=0, h=1..12): ${widgetLines || 'None'}`,
+      `Appearance: preset=${s.themePresetId}, colorMode=${s.colorMode}, accent=${s.accentColor}, bg=${s.backgroundStyle ?? 'mesh'}, glass=${s.glassIntensity ?? 'frosted'} (blur=${s.glassBlur ?? 24}px, winOpacity=${s.windowOpacity ?? 0.76}, cardOpacity=${s.cardOpacity ?? 0.56}), radius=${s.borderRadius ?? 18}px, gridGap=${s.gridGap ?? 16}px, rowHeight=${s.rowHeight ?? 84}px, fontScale=${s.fontScale ?? 1}, topBar=${s.topBarMode ?? 'visible'}${customColorDesc}`,
+      `Window: mode=${s.windowMode}, alwaysOnTop=${s.alwaysOnTop}, minimizeToDock=${Boolean(s.minimizeToDock)}, dockEdge=${s.dockEdge}, dockPinned=${Boolean(s.dockPinned)}, dockAutoCollapse=${s.dockAutoCollapse !== false}`,
       'Available widget types: clock, weather, calendar, github, tasks, search, obsidian, whois, twitter, telegram, rss, audiobookshelf, n8n, socials, music, dice, focus, sysmon, servers, uptime, notes, ai-chat',
-      'Available theme presets: midnight-obsidian, aurora-borealis, cyber-dusk, solar-warmth, nordic-slate, daylight-frost',
+      'Available theme presets: liquid-glass, midnight-obsidian, aurora-borealis, cyber-dusk, solar-warmth, nordic-slate, daylight-frost',
       '=== END APP STATE ==='
     );
   }
@@ -120,12 +165,14 @@ function buildSystemPrompt(req: AiChatRequest): string {
         '- {"action":"complete_task","taskId":"optional","matchText":"substring of task title","done":true|false,"widgetId":"optional"}',
         '- {"action":"remove_task","taskId":"optional","matchText":"substring of task title","widgetId":"optional"}',
         '- {"action":"clear_completed_tasks","widgetId":"optional"}',
-        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|rss|audiobookshelf|n8n|socials|music|dice|focus|sysmon|servers|uptime|notes|ai-chat","title":"optional"}',
+        '- {"action":"add_widget","type":"tasks|search|weather|clock|calendar|github|obsidian|whois|twitter|telegram|rss|audiobookshelf|n8n|socials|music|dice|focus|sysmon|servers|uptime|notes|ai-chat","title":"optional","x":0,"y":0,"w":4,"h":3,"customAccent":"#hex","hideHeader":false}',
+        '- {"action":"update_widget","widgetId":"optional","titleMatch":"optional","type":"optional","title":"optional","x":0,"y":0,"w":4,"h":3,"hidden":true|false,"hideHeader":true|false,"customAccent":"#hex or empty string to clear"} — Move, resize, rename, recolor, hide/show, or toggle header of an existing widget on the active page.',
+        '- {"action":"arrange_layout","strategy":"compact|two-column|three-column|focus-ai","widgets":[{"widgetId":"...","titleMatch":"optional","x":0,"y":0,"w":6,"h":4,"hidden":false,"customAccent":"#hex"}]} — Reorganize multiple widgets at once on the 12-column bento grid (supply either a strategy OR an explicit widgets array with non-overlapping x,y,w,h coordinates).',
         '- {"action":"remove_widget","widgetId":"optional","titleMatch":"optional"}',
         '- {"action":"add_page","name":"Page Name"}',
         '- {"action":"switch_page","name":"Page Name"}',
-        '- {"action":"set_theme","presetId":"optional","colorMode":"dark|light|system","accentColor":"#hex","backgroundStyle":"mesh|aurora|dots|solid"}',
-        '- {"action":"set_window_mode","mode":"full|dock","alwaysOnTop":true|false,"dockEdge":"left|right|bottom","dockPinned":true|false}',
+        '- {"action":"set_theme","presetId":"liquid-glass|midnight-obsidian|aurora-borealis|cyber-dusk|solar-warmth|nordic-slate|daylight-frost","colorMode":"dark|light|system","accentColor":"#hex","backgroundStyle":"mesh|aurora|dots|solid","glassIntensity":"standard|frosted|liquid","glassBlur":24,"windowOpacity":0.76,"cardOpacity":0.56,"borderRadius":18,"gridGap":16,"rowHeight":84,"fontScale":1,"topBarMode":"visible|auto-hide|hidden","customColors":{"enabled":true,"background":"#hex","surface":"#hex","accentSecondary":"#hex","textPrimary":"#hex","textSecondary":"#hex","border":"#hex"}} — Full control over themes, custom color palettes, glass look, spacing, font size, and top bar visibility/auto-hide. Include only the fields you want to change.',
+        '- {"action":"set_window_mode","mode":"full|dock","alwaysOnTop":true|false,"minimizeToDock":true|false,"dockEdge":"left|right|bottom","dockPinned":true|false,"dockAutoCollapse":true|false,"dockExpandedWidth":520,"dockExpandedHeight":500,"dockRailWidth":62}',
         '- {"action":"create_obsidian_note","title":"...","content":"...","tags":["optional"]}',
         '- {"action":"append_obsidian_daily","text":"..."}',
         '- {"action":"open_url","url":"https://..."}'

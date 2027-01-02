@@ -25,6 +25,7 @@ import type {
   TaskPriority,
   TasksWidgetConfig,
   ThemeConfig,
+  TopBarMode,
   UpdaterState,
   WidgetInstance,
   WidgetType,
@@ -95,7 +96,22 @@ function DashboardAppInner(): React.ReactElement {
   // Sync runtime dock/window state with Electron main process
   useEffect(() => {
     bridge.getWindowState().then(setDockState).catch(() => {});
-    return bridge.onWindowStateChange((next) => setDockState(next));
+    return bridge.onWindowStateChange((next) => {
+      setDockState(next);
+      setConfig((prev) => {
+        if (prev.window.mode === next.mode && prev.window.alwaysOnTop === next.alwaysOnTop) {
+          return prev;
+        }
+        return {
+          ...prev,
+          window: {
+            ...prev.window,
+            mode: next.mode,
+            alwaysOnTop: next.alwaysOnTop,
+          },
+        };
+      });
+    });
   }, []);
 
   // Sync software updater state with Electron main process
@@ -289,8 +305,10 @@ function DashboardAppInner(): React.ReactElement {
     const onSchemeChange = (e: MediaQueryListEvent) => applyMode(e.matches);
     mql.addEventListener('change', onSchemeChange);
 
+    root.setAttribute('data-glass', theme.glassIntensity ?? 'frosted');
     root.style.setProperty('--accent', theme.accentColor);
     root.style.setProperty('--glass-blur', `${theme.glassBlur}px`);
+    root.style.setProperty('--window-alpha', String(theme.windowOpacity ?? 0.76));
     root.style.setProperty('--card-alpha', String(theme.cardOpacity));
     root.style.setProperty('--radius', `${theme.borderRadius}px`);
     root.style.setProperty('--grid-gap', `${theme.gridGap}px`);
@@ -301,6 +319,10 @@ function DashboardAppInner(): React.ReactElement {
     const custom = theme.customColors;
     if (custom?.enabled) {
       root.style.setProperty('--bg-base', custom.background);
+      const bgRgb = hexToRgbTriplet(custom.background);
+      if (bgRgb) {
+        root.style.setProperty('--bg-base-rgb', bgRgb);
+      }
       root.style.setProperty('--accent-2', custom.accentSecondary);
       root.style.setProperty('--text-primary', custom.textPrimary);
       root.style.setProperty('--text-secondary', custom.textSecondary);
@@ -322,6 +344,7 @@ function DashboardAppInner(): React.ReactElement {
       }
     } else {
       root.style.removeProperty('--bg-base');
+      root.style.removeProperty('--bg-base-rgb');
       root.style.removeProperty('--accent-2');
       root.style.removeProperty('--surface-rgb');
       root.style.removeProperty('--surface-2-rgb');
@@ -337,12 +360,28 @@ function DashboardAppInner(): React.ReactElement {
     };
   }, [config.theme]);
 
-  // Ctrl+E keyboard shortcut to toggle Edit Mode
+  // Keyboard shortcuts: Ctrl+E (Edit Mode) & Ctrl+Shift+B (Cycle Top Bar Mode)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         setEditMode((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setConfig((prev) => {
+          const cur: TopBarMode =
+            prev.theme.topBarMode ?? (prev.theme.showTopBar ? 'visible' : 'hidden');
+          const next: TopBarMode =
+            cur === 'visible' ? 'auto-hide' : cur === 'auto-hide' ? 'hidden' : 'visible';
+          return {
+            ...prev,
+            theme: {
+              ...prev.theme,
+              topBarMode: next,
+              showTopBar: next !== 'hidden',
+            },
+          };
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -512,13 +551,34 @@ function DashboardAppInner(): React.ReactElement {
         id: w.id,
         type: w.type,
         title: w.title,
+        x: w.x,
+        y: w.y,
+        w: w.w,
+        h: w.h,
+        hidden: w.hidden,
+        hideHeader: w.hideHeader,
+        customAccent: w.customAccent,
       })),
       themePresetId: config.theme.presetId,
       colorMode: config.theme.colorMode,
       accentColor: config.theme.accentColor,
+      backgroundStyle: config.theme.backgroundStyle,
+      glassIntensity: config.theme.glassIntensity ?? 'frosted',
+      glassBlur: config.theme.glassBlur,
+      windowOpacity: config.theme.windowOpacity ?? 0.76,
+      cardOpacity: config.theme.cardOpacity,
+      borderRadius: config.theme.borderRadius,
+      gridGap: config.theme.gridGap,
+      rowHeight: config.theme.rowHeight,
+      fontScale: config.theme.fontScale,
+      topBarMode: config.theme.topBarMode ?? (config.theme.showTopBar ? 'visible' : 'hidden'),
+      customColors: config.theme.customColors,
       windowMode: config.window.mode,
       alwaysOnTop: config.window.alwaysOnTop,
+      minimizeToDock: Boolean(config.window.minimizeToDock),
       dockEdge: config.window.dockEdge,
+      dockPinned: config.window.dockPinned,
+      dockAutoCollapse: config.window.dockAutoCollapse,
     }),
     [activePage, config.pages, config.theme, config.window]
   );
@@ -653,20 +713,193 @@ function DashboardAppInner(): React.ReactElement {
             }
             const page = getActivePageObj();
             const def = getWidgetDefinition(type);
-            const pos = findNextOpenPosition(page.widgets, def.defaultSize.w, def.defaultSize.h);
+            const wVal =
+              typeof act.w === 'number' && Number.isFinite(act.w)
+                ? Math.max(1, Math.min(12, Math.round(act.w)))
+                : def.defaultSize.w;
+            const hVal =
+              typeof act.h === 'number' && Number.isFinite(act.h)
+                ? Math.max(1, Math.min(12, Math.round(act.h)))
+                : def.defaultSize.h;
+            const pos = findNextOpenPosition(page.widgets, wVal, hVal);
+            const xVal =
+              typeof act.x === 'number' && Number.isFinite(act.x)
+                ? Math.max(0, Math.min(12 - wVal, Math.round(act.x)))
+                : pos.x;
+            const yVal =
+              typeof act.y === 'number' && Number.isFinite(act.y)
+                ? Math.max(0, Math.round(act.y))
+                : pos.y;
             const title =
               typeof act.title === 'string' && act.title.trim() ? act.title.trim() : def.name;
+            const customAccent =
+              typeof act.customAccent === 'string' && /^#[0-9a-f]{6}$/i.test(act.customAccent)
+                ? act.customAccent
+                : undefined;
             page.widgets.push({
               id: `w-${type}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
               type,
               title,
-              x: pos.x,
-              y: pos.y,
-              w: def.defaultSize.w,
-              h: def.defaultSize.h,
+              x: xVal,
+              y: yVal,
+              w: wVal,
+              h: hVal,
+              hideHeader: typeof act.hideHeader === 'boolean' ? act.hideHeader : undefined,
+              customAccent,
               config: def.defaultConfig(),
             });
             logs.push({ action: act.action, ok: true, summary: `Added "${title}" widget` });
+          } else if (act.action === 'update_widget') {
+            const page = getActivePageObj();
+            const idStr = typeof act.widgetId === 'string' ? act.widgetId.trim() : '';
+            const titleMatch =
+              typeof act.titleMatch === 'string' ? act.titleMatch.trim().toLowerCase() : '';
+            const typeMatch = typeof act.type === 'string' ? act.type.trim().toLowerCase() : '';
+            const target = page.widgets.find(
+              (w) =>
+                (idStr && w.id === idStr) ||
+                (titleMatch && w.title.toLowerCase().includes(titleMatch)) ||
+                (typeMatch && w.type.toLowerCase() === typeMatch)
+            );
+            if (!target) {
+              logs.push({ action: act.action, ok: false, summary: 'Widget not found to update.' });
+              continue;
+            }
+            if (typeof act.title === 'string' && act.title.trim()) {
+              target.title = act.title.trim();
+            }
+            if (typeof act.w === 'number' && Number.isFinite(act.w)) {
+              target.w = Math.max(1, Math.min(12, Math.round(act.w)));
+            }
+            if (typeof act.h === 'number' && Number.isFinite(act.h)) {
+              target.h = Math.max(1, Math.min(12, Math.round(act.h)));
+            }
+            if (typeof act.x === 'number' && Number.isFinite(act.x)) {
+              target.x = Math.max(0, Math.min(12 - target.w, Math.round(act.x)));
+            } else if (target.x + target.w > 12) {
+              target.x = Math.max(0, 12 - target.w);
+            }
+            if (typeof act.y === 'number' && Number.isFinite(act.y)) {
+              target.y = Math.max(0, Math.round(act.y));
+            }
+            if (typeof act.hidden === 'boolean') {
+              target.hidden = act.hidden;
+            }
+            if (typeof act.hideHeader === 'boolean') {
+              target.hideHeader = act.hideHeader;
+            }
+            if (typeof act.customAccent === 'string') {
+              const trimmed = act.customAccent.trim();
+              if (!trimmed) {
+                target.customAccent = undefined;
+              } else if (/^#[0-9a-f]{6}$/i.test(trimmed)) {
+                target.customAccent = trimmed;
+              }
+            }
+            logs.push({
+              action: act.action,
+              ok: true,
+              summary: `Updated "${target.title}" (${target.w}×${target.h} at col ${target.x}, row ${target.y}${target.hidden ? ', hidden' : ''})`,
+            });
+          } else if (act.action === 'arrange_layout') {
+            const page = getActivePageObj();
+            const explicit = Array.isArray(act.widgets)
+              ? (act.widgets as Array<Record<string, unknown>>)
+              : [];
+
+            if (explicit.length > 0) {
+              let updatedCount = 0;
+              for (const spec of explicit) {
+                const idStr = typeof spec.widgetId === 'string' ? spec.widgetId.trim() : '';
+                const titleMatch =
+                  typeof spec.titleMatch === 'string' ? spec.titleMatch.trim().toLowerCase() : '';
+                const typeMatch = typeof spec.type === 'string' ? spec.type.trim().toLowerCase() : '';
+                const target = page.widgets.find(
+                  (w) =>
+                    (idStr && w.id === idStr) ||
+                    (titleMatch && w.title.toLowerCase().includes(titleMatch)) ||
+                    (typeMatch && w.type.toLowerCase() === typeMatch)
+                );
+                if (!target) continue;
+                if (typeof spec.w === 'number' && Number.isFinite(spec.w)) {
+                  target.w = Math.max(1, Math.min(12, Math.round(spec.w)));
+                }
+                if (typeof spec.h === 'number' && Number.isFinite(spec.h)) {
+                  target.h = Math.max(1, Math.min(12, Math.round(spec.h)));
+                }
+                if (typeof spec.x === 'number' && Number.isFinite(spec.x)) {
+                  target.x = Math.max(0, Math.min(12 - target.w, Math.round(spec.x)));
+                } else if (target.x + target.w > 12) {
+                  target.x = Math.max(0, 12 - target.w);
+                }
+                if (typeof spec.y === 'number' && Number.isFinite(spec.y)) {
+                  target.y = Math.max(0, Math.round(spec.y));
+                }
+                if (typeof spec.hidden === 'boolean') {
+                  target.hidden = spec.hidden;
+                }
+                if (typeof spec.hideHeader === 'boolean') {
+                  target.hideHeader = spec.hideHeader;
+                }
+                if (typeof spec.customAccent === 'string') {
+                  const trimmed = spec.customAccent.trim();
+                  if (!trimmed) {
+                    target.customAccent = undefined;
+                  } else if (/^#[0-9a-f]{6}$/i.test(trimmed)) {
+                    target.customAccent = trimmed;
+                  }
+                }
+                updatedCount += 1;
+              }
+              logs.push({
+                action: act.action,
+                ok: updatedCount > 0,
+                summary:
+                  updatedCount > 0
+                    ? `Rearranged ${updatedCount} widget(s) on "${page.name}"`
+                    : 'No matching widgets found to rearrange.',
+              });
+            } else {
+              const strategy = String(act.strategy ?? 'compact').toLowerCase();
+              const visible = page.widgets.filter((w) => !w.hidden);
+              const placed: WidgetInstance[] = [];
+
+              if (strategy === 'focus-ai') {
+                const aiWidget = visible.find((w) => w.type === 'ai-chat');
+                if (aiWidget) {
+                  aiWidget.x = 8;
+                  aiWidget.y = 0;
+                  aiWidget.w = 4;
+                  aiWidget.h = Math.max(6, aiWidget.h);
+                  placed.push(aiWidget);
+                }
+                for (const w of visible) {
+                  if (w === aiWidget) continue;
+                  w.w = Math.min(w.w, 8);
+                  if (w.w > 4 && w.w < 8) w.w = 4;
+                  const pos = findNextOpenPosition(placed, w.w, w.h);
+                  w.x = pos.x;
+                  w.y = pos.y;
+                  placed.push(w);
+                }
+              } else {
+                const forcedW =
+                  strategy === 'two-column' ? 6 : strategy === 'three-column' ? 4 : null;
+                for (const w of visible) {
+                  if (forcedW !== null) w.w = forcedW;
+                  const pos = findNextOpenPosition(placed, w.w, w.h);
+                  w.x = pos.x;
+                  w.y = pos.y;
+                  placed.push(w);
+                }
+              }
+
+              logs.push({
+                action: act.action,
+                ok: true,
+                summary: `Arranged "${page.name}" using ${strategy} layout (${visible.length} widgets)`,
+              });
+            }
           } else if (act.action === 'remove_widget') {
             const page = getActivePageObj();
             const idStr = typeof act.widgetId === 'string' ? act.widgetId.trim() : '';
@@ -702,6 +935,12 @@ function DashboardAppInner(): React.ReactElement {
               logs.push({ action: act.action, ok: false, summary: `Page "${act.name}" not found.` });
             }
           } else if (act.action === 'set_theme') {
+            const isHex = (v: unknown): v is string =>
+              typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim());
+            const clamp = (v: number, min: number, max: number) =>
+              Math.max(min, Math.min(max, v));
+            const changedLabels: string[] = [];
+
             if (typeof act.presetId === 'string') {
               const preset = THEME_PRESETS.find((p) => p.id === act.presetId);
               if (preset) {
@@ -716,13 +955,16 @@ function DashboardAppInner(): React.ReactElement {
                     accentSecondary: preset.swatch[2],
                   },
                 };
+                changedLabels.push(`preset "${preset.name}"`);
               }
             }
             if (act.colorMode === 'dark' || act.colorMode === 'light' || act.colorMode === 'system') {
               working.theme.colorMode = act.colorMode;
+              changedLabels.push(`${act.colorMode} mode`);
             }
-            if (typeof act.accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(act.accentColor)) {
-              working.theme.accentColor = act.accentColor;
+            if (isHex(act.accentColor)) {
+              working.theme.accentColor = act.accentColor.trim();
+              changedLabels.push(`accent ${working.theme.accentColor}`);
             }
             if (
               act.backgroundStyle === 'mesh' ||
@@ -731,8 +973,94 @@ function DashboardAppInner(): React.ReactElement {
               act.backgroundStyle === 'solid'
             ) {
               working.theme.backgroundStyle = act.backgroundStyle;
+              changedLabels.push(`${act.backgroundStyle} background`);
             }
-            logs.push({ action: act.action, ok: true, summary: 'Updated Lifeboard theme settings' });
+            if (
+              act.glassIntensity === 'standard' ||
+              act.glassIntensity === 'frosted' ||
+              act.glassIntensity === 'liquid'
+            ) {
+              working.theme.glassIntensity = act.glassIntensity;
+              changedLabels.push(`${act.glassIntensity} glass`);
+            }
+            if (typeof act.glassBlur === 'number' && Number.isFinite(act.glassBlur)) {
+              working.theme.glassBlur = Math.round(clamp(act.glassBlur, 0, 36));
+              changedLabels.push(`blur ${working.theme.glassBlur}px`);
+            }
+            if (typeof act.windowOpacity === 'number' && Number.isFinite(act.windowOpacity)) {
+              working.theme.windowOpacity = Number(clamp(act.windowOpacity, 0.25, 1).toFixed(2));
+              changedLabels.push(`window opacity ${Math.round(working.theme.windowOpacity * 100)}%`);
+            }
+            if (typeof act.cardOpacity === 'number' && Number.isFinite(act.cardOpacity)) {
+              working.theme.cardOpacity = Number(clamp(act.cardOpacity, 0.22, 0.98).toFixed(2));
+              changedLabels.push(`card opacity ${Math.round(working.theme.cardOpacity * 100)}%`);
+            }
+            if (typeof act.borderRadius === 'number' && Number.isFinite(act.borderRadius)) {
+              working.theme.borderRadius = Math.round(clamp(act.borderRadius, 8, 28));
+              changedLabels.push(`radius ${working.theme.borderRadius}px`);
+            }
+            if (typeof act.gridGap === 'number' && Number.isFinite(act.gridGap)) {
+              working.theme.gridGap = Math.round(clamp(act.gridGap, 8, 28));
+              changedLabels.push(`grid gap ${working.theme.gridGap}px`);
+            }
+            if (typeof act.rowHeight === 'number' && Number.isFinite(act.rowHeight)) {
+              working.theme.rowHeight = Math.round(clamp(act.rowHeight, 64, 120));
+              changedLabels.push(`row height ${working.theme.rowHeight}px`);
+            }
+            if (typeof act.fontScale === 'number' && Number.isFinite(act.fontScale)) {
+              working.theme.fontScale = Number(clamp(act.fontScale, 0.85, 1.2).toFixed(2));
+              changedLabels.push(`font scale ${Math.round(working.theme.fontScale * 100)}%`);
+            }
+            if (
+              act.topBarMode === 'visible' ||
+              act.topBarMode === 'auto-hide' ||
+              act.topBarMode === 'hidden'
+            ) {
+              working.theme.topBarMode = act.topBarMode;
+              working.theme.showTopBar = act.topBarMode !== 'hidden';
+              changedLabels.push(`top bar ${act.topBarMode}`);
+            } else if (typeof act.showTopBar === 'boolean') {
+              working.theme.showTopBar = act.showTopBar;
+              working.theme.topBarMode = act.showTopBar ? 'visible' : 'hidden';
+              changedLabels.push(`top bar ${working.theme.topBarMode}`);
+            }
+            if (act.customColors && typeof act.customColors === 'object') {
+              const cc = act.customColors as Record<string, unknown>;
+              const nextCustom = { ...working.theme.customColors };
+              let anyColorSet = false;
+              const colorFields = [
+                'background',
+                'surface',
+                'accentSecondary',
+                'textPrimary',
+                'textSecondary',
+                'border',
+              ] as const;
+              for (const field of colorFields) {
+                if (isHex(cc[field])) {
+                  nextCustom[field] = (cc[field] as string).trim();
+                  anyColorSet = true;
+                }
+              }
+              if (typeof cc.enabled === 'boolean') {
+                nextCustom.enabled = cc.enabled;
+              } else if (anyColorSet) {
+                nextCustom.enabled = true;
+              }
+              if (nextCustom.enabled) {
+                working.theme.presetId = 'custom';
+              }
+              working.theme.customColors = nextCustom;
+              changedLabels.push(nextCustom.enabled ? 'custom color palette' : 'preset colors');
+            }
+            logs.push({
+              action: act.action,
+              ok: true,
+              summary:
+                changedLabels.length > 0
+                  ? `Updated UI look: ${changedLabels.join(', ')}`
+                  : 'Updated Lifeboard theme settings',
+            });
           } else if (act.action === 'set_window_mode') {
             if (act.mode === 'full' || act.mode === 'dock') {
               working.window.mode = act.mode;
@@ -741,15 +1069,30 @@ function DashboardAppInner(): React.ReactElement {
               }
             }
             if (typeof act.alwaysOnTop === 'boolean') working.window.alwaysOnTop = act.alwaysOnTop;
+            if (typeof act.minimizeToDock === 'boolean') {
+              working.window.minimizeToDock = act.minimizeToDock;
+            }
             if (act.dockEdge === 'left' || act.dockEdge === 'right' || act.dockEdge === 'bottom') {
               working.window.dockEdge = act.dockEdge;
             }
             if (typeof act.dockPinned === 'boolean') working.window.dockPinned = act.dockPinned;
+            if (typeof act.dockAutoCollapse === 'boolean') {
+              working.window.dockAutoCollapse = act.dockAutoCollapse;
+            }
+            if (typeof act.dockExpandedWidth === 'number' && Number.isFinite(act.dockExpandedWidth)) {
+              working.window.dockExpandedWidth = Math.max(380, Math.min(1100, Math.round(act.dockExpandedWidth)));
+            }
+            if (typeof act.dockExpandedHeight === 'number' && Number.isFinite(act.dockExpandedHeight)) {
+              working.window.dockExpandedHeight = Math.max(320, Math.min(860, Math.round(act.dockExpandedHeight)));
+            }
+            if (typeof act.dockRailWidth === 'number' && Number.isFinite(act.dockRailWidth)) {
+              working.window.dockRailWidth = Math.max(54, Math.min(80, Math.round(act.dockRailWidth)));
+            }
             windowChanged = true;
             logs.push({
               action: act.action,
               ok: true,
-              summary: `Updated window (${working.window.mode} mode${working.window.alwaysOnTop ? ', always on top' : ''})`,
+              summary: `Updated window (${working.window.mode} mode${working.window.alwaysOnTop ? ', always on top' : ''}${working.window.minimizeToDock ? ', minimize to dock' : ''})`,
             });
           } else if (act.action === 'create_obsidian_note' || act.action === 'append_obsidian_daily') {
             const obsWidget = working.pages
@@ -888,9 +1231,12 @@ function DashboardAppInner(): React.ReactElement {
             pages={config.pages}
             activePageId={activePage.id}
             editMode={editMode}
-            showTopBar={config.theme.showTopBar}
+            topBarMode={
+              config.theme.topBarMode ?? (config.theme.showTopBar ? 'visible' : 'hidden')
+            }
             userName={config.theme.userName}
             alwaysOnTop={config.window.alwaysOnTop}
+            minimizeToDock={Boolean(config.window.minimizeToDock)}
             isMaximized={dockState.isMaximized}
             updater={updater}
             syncEnabled={config.sync.provider !== 'none'}
@@ -900,6 +1246,9 @@ function DashboardAppInner(): React.ReactElement {
             onRenamePage={handleRenamePage}
             onDeletePage={handleDeletePage}
             onToggleEditMode={() => setEditMode((v) => !v)}
+            onChangeTopBarMode={(mode) =>
+              handleUpdateTheme({ topBarMode: mode, showTopBar: mode !== 'hidden' })
+            }
             onToggleAlwaysOnTop={() =>
               handleUpdateWindow({ alwaysOnTop: !config.window.alwaysOnTop })
             }
