@@ -1097,7 +1097,11 @@ function DashboardAppInner(): React.ReactElement {
           } else if (act.action === 'create_obsidian_note' || act.action === 'append_obsidian_daily') {
             const obsWidget = working.pages
               .flatMap((p) => p.widgets)
-              .find((w) => w.type === 'obsidian' && (w.config as ObsidianWidgetConfig).vaultPath);
+              .find((w) => {
+                if (w.type !== 'obsidian') return false;
+                const c = w.config as ObsidianWidgetConfig;
+                return Boolean(c.vaultPath?.trim() || (c.vaults ?? []).some((v) => v.path?.trim()));
+              });
             if (!obsWidget) {
               logs.push({
                 action: act.action,
@@ -1107,10 +1111,25 @@ function DashboardAppInner(): React.ReactElement {
               continue;
             }
             const obsCfg = obsWidget.config as ObsidianWidgetConfig;
+            const configuredVaults = (obsCfg.vaults ?? []).filter((v) => v.path?.trim());
+            const requestedVault =
+              typeof act.vaultName === 'string' ? act.vaultName.trim().toLowerCase() : '';
+            const matchedVault =
+              (requestedVault
+                ? configuredVaults.find((v) => v.name.toLowerCase().includes(requestedVault))
+                : undefined) ??
+              (obsCfg.activeVaultId && obsCfg.activeVaultId !== 'all'
+                ? configuredVaults.find((v) => v.id === obsCfg.activeVaultId)
+                : undefined) ??
+              configuredVaults[0];
+            const targetVaultPath = matchedVault?.path ?? obsCfg.vaultPath;
+            const targetQuickFolder = matchedVault?.quickNoteFolder ?? obsCfg.quickNoteFolder;
+            const targetDailyFolder = matchedVault?.dailyNotesFolder ?? obsCfg.dailyNotesFolder;
+
             if (act.action === 'create_obsidian_note') {
               const created = await bridge.createObsidianQuickNote({
-                vaultPath: obsCfg.vaultPath,
-                folder: obsCfg.quickNoteFolder,
+                vaultPath: targetVaultPath,
+                folder: targetQuickFolder,
                 title: String(act.title ?? 'AI Note'),
                 content: String(act.content ?? ''),
                 tags: Array.isArray(act.tags) ? act.tags.map(String) : undefined,
@@ -1118,18 +1137,18 @@ function DashboardAppInner(): React.ReactElement {
               logs.push({
                 action: act.action,
                 ok: true,
-                summary: `Created Obsidian note "${created.title}.md"`,
+                summary: `Created Obsidian note "${created.title}.md"${matchedVault ? ` in ${matchedVault.name}` : ''}`,
               });
             } else {
               const updated = await bridge.appendObsidianDailyNote({
-                vaultPath: obsCfg.vaultPath,
-                dailyFolder: obsCfg.dailyNotesFolder,
+                vaultPath: targetVaultPath,
+                dailyFolder: targetDailyFolder,
                 text: String(act.text ?? ''),
               });
               logs.push({
                 action: act.action,
                 ok: true,
-                summary: `Appended to Obsidian daily note "${updated.title}.md"`,
+                summary: `Appended to Obsidian daily note "${updated.title}.md"${matchedVault ? ` in ${matchedVault.name}` : ''}`,
               });
             }
           } else if (act.action === 'open_url') {
@@ -1280,8 +1299,8 @@ function DashboardAppInner(): React.ReactElement {
             {editMode ? (
               <div className="edit-banner">
                 <div>
-                  <strong>Layout Edit Mode:</strong> Drag any widget header to move it, or drag the
-                  bottom-right corner to resize it freely. Double-click a page tab to rename it.
+                  <strong>Layout Edit Mode:</strong> Drag any widget header to move it, drag the
+                  bottom-right corner to resize it, or right-click any widget to open its settings.
                 </div>
                 <button
                   type="button"

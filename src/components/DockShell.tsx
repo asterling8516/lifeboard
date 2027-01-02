@@ -10,7 +10,6 @@ import {
   PinOff,
   Plus,
   Search,
-  Settings,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -377,8 +376,16 @@ export const DockShell: React.FC<DockShellProps> = ({
                     ? ({ '--widget-accent': widget.customAccent } as React.CSSProperties)
                     : undefined
                 }
+                onContextMenu={(e) => {
+                  const target = e.target as HTMLElement | null;
+                  if (target?.closest('input, textarea, [contenteditable="true"], webview')) {
+                    return;
+                  }
+                  e.preventDefault();
+                  onOpenWidgetSettings(widget.id);
+                }}
               >
-                <header className="widget-header">
+                <header className="widget-header" title="Right-click widget for settings">
                   <div className="widget-title-wrap">
                     <Icon
                       size={14}
@@ -397,15 +404,6 @@ export const DockShell: React.FC<DockShellProps> = ({
                       }
                     >
                       <Maximize2 size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-icon btn-ghost"
-                      style={{ width: 26, height: 26 }}
-                      title="Widget settings"
-                      onClick={() => onOpenWidgetSettings(widget.id)}
-                    >
-                      <Settings size={13} />
                     </button>
                   </div>
                 </header>

@@ -134,7 +134,175 @@ let winSettings: WindowSettings = {
 let dockExpanded = true;
 let dockHoldOpen = false; // true while modal dialog or settings is open
 let isCustomMaximized = false;
+let isEdgeSnapped = false;
 let savedNormalBounds: Rectangle | null = null;
+let programmaticBoundsUntil = 0;
+
+type SnapZone =
+  | 'left'
+  | 'right'
+  | 'maximize'
+  | 'top-left'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-right';
+
+interface SnapTarget {
+  zone: SnapZone;
+  bounds: Rectangle;
+}
+
+let snapPreviewWindow: BrowserWindow | null = null;
+let pendingSnapTarget: SnapTarget | null = null;
+let linuxSnapSettleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setWindowBoundsProgrammatic(bounds: Rectangle, animate = false): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  programmaticBoundsUntil = Date.now() + 260;
+  mainWindow.setBounds(bounds, animate);
+}
+
+function computeEdgeSnapTarget(cursor: { x: number; y: number }): SnapTarget | null {
+  const display = screen.getDisplayNearestPoint(cursor);
+  const wa = display.workArea;
+  const edgeThreshold = 16;
+  const topThreshold = 12;
+  const cornerBand = 78;
+
+  const atLeft = cursor.x <= wa.x + edgeThreshold;
+  const atRight = cursor.x >= wa.x + wa.width - edgeThreshold;
+  const atTop = cursor.y <= wa.y + topThreshold;
+  const atBottom = cursor.y >= wa.y + wa.height - edgeThreshold;
+
+  const nearTop = cursor.y <= wa.y + cornerBand;
+  const nearBottom = cursor.y >= wa.y + wa.height - cornerBand;
+  const nearLeft = cursor.x <= wa.x + cornerBand;
+  const nearRight = cursor.x >= wa.x + wa.width - cornerBand;
+
+  const halfW = Math.floor(wa.width / 2);
+  const halfH = Math.floor(wa.height / 2);
+
+  if ((atLeft && nearTop) || (atTop && nearLeft)) {
+    return { zone: 'top-left', bounds: { x: wa.x, y: wa.y, width: halfW, height: halfH } };
+  }
+  if ((atRight && nearTop) || (atTop && nearRight)) {
+    return {
+      zone: 'top-right',
+      bounds: { x: wa.x + halfW, y: wa.y, width: wa.width - halfW, height: halfH },
+    };
+  }
+  if ((atLeft && nearBottom) || (atBottom && nearLeft)) {
+    return {
+      zone: 'bottom-left',
+      bounds: { x: wa.x, y: wa.y + halfH, width: halfW, height: wa.height - halfH },
+    };
+  }
+  if ((atRight && nearBottom) || (atBottom && nearRight)) {
+    return {
+      zone: 'bottom-right',
+      bounds: {
+        x: wa.x + halfW,
+        y: wa.y + halfH,
+        width: wa.width - halfW,
+        height: wa.height - halfH,
+      },
+    };
+  }
+  if (atLeft) {
+    return { zone: 'left', bounds: { x: wa.x, y: wa.y, width: halfW, height: wa.height } };
+  }
+  if (atRight) {
+    return {
+      zone: 'right',
+      bounds: { x: wa.x + halfW, y: wa.y, width: wa.width - halfW, height: wa.height },
+    };
+  }
+  if (atTop) {
+    return { zone: 'maximize', bounds: { x: wa.x, y: wa.y, width: wa.width, height: wa.height } };
+  }
+  return null;
+}
+
+function ensureSnapPreviewWindow(): BrowserWindow {
+  if (snapPreviewWindow && !snapPreviewWindow.isDestroyed()) {
+    return snapPreviewWindow;
+  }
+  snapPreviewWindow = new BrowserWindow({
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    show: false,
+    alwaysOnTop: true,
+  });
+  snapPreviewWindow.setIgnoreMouseEvents(true);
+  const html =
+    '<!doctype html><html><body style="margin:0;padding:8px;width:100vw;height:100vh;box-sizing:border-box;background:transparent;overflow:hidden;">' +
+    '<div style="width:100%;height:100%;border-radius:16px;background:rgba(99,102,241,0.18);border:2px solid rgba(165,180,252,0.8);box-shadow:inset 0 1px 0 rgba(255,255,255,0.35);box-sizing:border-box;"></div>' +
+    '</body></html>';
+  void snapPreviewWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  snapPreviewWindow.on('closed', () => {
+    snapPreviewWindow = null;
+  });
+  return snapPreviewWindow;
+}
+
+function hideSnapPreview(): void {
+  if (linuxSnapSettleTimer) {
+    clearTimeout(linuxSnapSettleTimer);
+    linuxSnapSettleTimer = null;
+  }
+  if (snapPreviewWindow && !snapPreviewWindow.isDestroyed() && snapPreviewWindow.isVisible()) {
+    snapPreviewWindow.hide();
+  }
+}
+
+function destroySnapPreview(): void {
+  hideSnapPreview();
+  if (snapPreviewWindow && !snapPreviewWindow.isDestroyed()) {
+    snapPreviewWindow.destroy();
+  }
+  snapPreviewWindow = null;
+}
+
+function showSnapPreview(target: SnapTarget): void {
+  const win = ensureSnapPreviewWindow();
+  win.setBounds(target.bounds, false);
+  if (!win.isVisible()) {
+    win.showInactive();
+  }
+}
+
+function commitPendingSnap(): void {
+  const target = pendingSnapTarget;
+  pendingSnapTarget = null;
+  hideSnapPreview();
+  if (!target || !mainWindow || mainWindow.isDestroyed() || winSettings.mode !== 'full') return;
+
+  if (!isCustomMaximized && !isEdgeSnapped) {
+    savedNormalBounds = mainWindow.getBounds();
+  }
+
+  if (target.zone === 'maximize') {
+    isCustomMaximized = true;
+    isEdgeSnapped = false;
+  } else {
+    isCustomMaximized = false;
+    isEdgeSnapped = true;
+  }
+  setWindowBoundsProgrammatic(target.bounds, false);
+  broadcastWindowState();
+}
 
 let hoverPollTimer: ReturnType<typeof setInterval> | null = null;
 let hoverEnterSince: number | null = null;
@@ -254,7 +422,7 @@ function setDockExpansion(nextExpanded: boolean): void {
   dockExpanded = nextExpanded;
   const target = computeDockBounds(dockExpanded);
   mainWindow.setMinimumSize(48, 48);
-  mainWindow.setBounds(target, true);
+  setWindowBoundsProgrammatic(target, true);
   broadcastWindowState();
 }
 
@@ -328,10 +496,13 @@ function applyWindowSettings(partial: Partial<WindowSettings>): DockRuntimeState
 
   // Entering dock mode automatically enables Always-On-Top unless explicitly turned off in same call
   if (prevMode !== 'dock' && winSettings.mode === 'dock') {
-    if (!isCustomMaximized) {
+    pendingSnapTarget = null;
+    hideSnapPreview();
+    if (!isCustomMaximized && !isEdgeSnapped) {
       savedNormalBounds = mainWindow.getBounds();
     }
     isCustomMaximized = false;
+    isEdgeSnapped = false;
     if (partial.alwaysOnTop === undefined) {
       winSettings.alwaysOnTop = true;
     }
@@ -339,20 +510,20 @@ function applyWindowSettings(partial: Partial<WindowSettings>): DockRuntimeState
     mainWindow.setResizable(false);
     mainWindow.setSkipTaskbar(false);
     mainWindow.setMinimumSize(48, 48);
-    mainWindow.setBounds(computeDockBounds(dockExpanded), false);
+    setWindowBoundsProgrammatic(computeDockBounds(dockExpanded), false);
     applyAlwaysOnTop(winSettings.alwaysOnTop);
     startHoverPoller();
   } else if (prevMode === 'dock' && winSettings.mode === 'full') {
     stopHoverPoller();
     dockExpanded = true;
     mainWindow.setResizable(true);
-    mainWindow.setMinimumSize(860, 560);
+    mainWindow.setMinimumSize(640, 420);
     const wa = getTargetDisplayWorkArea();
     const restore =
       savedNormalBounds && winSettings.displayId === prevDisplayId
         ? savedNormalBounds
         : computeFullBoundsOnDisplay(wa);
-    mainWindow.setBounds(restore, false);
+    setWindowBoundsProgrammatic(restore, false);
     applyAlwaysOnTop(winSettings.alwaysOnTop);
   } else if (winSettings.mode === 'dock') {
     // Already in dock mode — update edge / monitor / width / height / pinned / alwaysOnTop cleanly
@@ -361,7 +532,7 @@ function applyWindowSettings(partial: Partial<WindowSettings>): DockRuntimeState
     }
     applyAlwaysOnTop(winSettings.alwaysOnTop);
     mainWindow.setMinimumSize(48, 48);
-    mainWindow.setBounds(computeDockBounds(dockExpanded), false);
+    setWindowBoundsProgrammatic(computeDockBounds(dockExpanded), false);
     startHoverPoller();
   } else {
     // Full mode settings update (alwaysOnTop or target monitor change)
@@ -369,11 +540,12 @@ function applyWindowSettings(partial: Partial<WindowSettings>): DockRuntimeState
     if (partial.displayId !== undefined && partial.displayId !== prevDisplayId) {
       const wa = getTargetDisplayWorkArea();
       if (isCustomMaximized) {
-        mainWindow.setBounds(wa, false);
+        setWindowBoundsProgrammatic(wa, false);
       } else {
         const nextBounds = computeFullBoundsOnDisplay(wa);
         savedNormalBounds = nextBounds;
-        mainWindow.setBounds(nextBounds, false);
+        isEdgeSnapped = false;
+        setWindowBoundsProgrammatic(nextBounds, false);
       }
     }
   }
@@ -405,8 +577,8 @@ function createWindow(): void {
     y: initialBounds.y,
     width: initialBounds.width,
     height: initialBounds.height,
-    minWidth: startInDock ? 48 : 860,
-    minHeight: startInDock ? 48 : 560,
+    minWidth: startInDock ? 48 : 640,
+    minHeight: startInDock ? 48 : 420,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -451,6 +623,69 @@ function createWindow(): void {
     void mainWindow.loadFile(join(__dirname, '..', 'dist', 'index.html'));
   }
 
+  // Windows/Linux Edge Snap for transparent frameless full window (restores Aero Snap feel)
+  mainWindow.on('move', () => {
+    if (!mainWindow || mainWindow.isDestroyed() || winSettings.mode !== 'full') return;
+    if (Date.now() < programmaticBoundsUntil) return;
+
+    // If user drags away from a maximized/snapped state, clear maximized flag cleanly
+    if (isCustomMaximized || isEdgeSnapped) {
+      isCustomMaximized = false;
+      isEdgeSnapped = false;
+      broadcastWindowState();
+    }
+
+    const cursor = screen.getCursorScreenPoint();
+    const wb = mainWindow.getBounds();
+    // Guard against Wayland sessions where global cursor queries return (0,0)
+    const cursorNearWindow =
+      cursor.x >= wb.x - 48 &&
+      cursor.x <= wb.x + wb.width + 48 &&
+      cursor.y >= wb.y - 48 &&
+      cursor.y <= wb.y + wb.height + 48;
+    if (!cursorNearWindow) {
+      if (pendingSnapTarget) {
+        pendingSnapTarget = null;
+        hideSnapPreview();
+      }
+      return;
+    }
+
+    const target = computeEdgeSnapTarget(cursor);
+    if (target) {
+      const changed = !pendingSnapTarget || pendingSnapTarget.zone !== target.zone;
+      pendingSnapTarget = target;
+      if (changed) {
+        showSnapPreview(target);
+      }
+      if (process.platform !== 'win32') {
+        if (linuxSnapSettleTimer) clearTimeout(linuxSnapSettleTimer);
+        linuxSnapSettleTimer = setTimeout(() => commitPendingSnap(), 420);
+      }
+    } else if (pendingSnapTarget) {
+      pendingSnapTarget = null;
+      hideSnapPreview();
+    }
+  });
+
+  mainWindow.on('moved', () => {
+    if (!mainWindow || mainWindow.isDestroyed() || winSettings.mode !== 'full') return;
+    if (Date.now() < programmaticBoundsUntil) return;
+    if (pendingSnapTarget) {
+      commitPendingSnap();
+    } else {
+      hideSnapPreview();
+    }
+  });
+
+  mainWindow.on('resize', () => {
+    if (Date.now() < programmaticBoundsUntil) return;
+    if (pendingSnapTarget) {
+      pendingSnapTarget = null;
+      hideSnapPreview();
+    }
+  });
+
   mainWindow.on('minimize', () => {
     if (winSettings.mode === 'full' && winSettings.minimizeToDock) {
       setImmediate(() => {
@@ -465,6 +700,7 @@ function createWindow(): void {
 
   mainWindow.on('closed', () => {
     stopHoverPoller();
+    destroySnapPreview();
     mainWindow = null;
   });
 }
@@ -499,11 +735,16 @@ function registerIpcHandlers(): void {
     } else if (action === 'maximize' && winSettings.mode === 'full') {
       if (isCustomMaximized && savedNormalBounds) {
         isCustomMaximized = false;
-        mainWindow.setBounds(savedNormalBounds, false);
+        isEdgeSnapped = false;
+        setWindowBoundsProgrammatic(savedNormalBounds, false);
       } else {
-        savedNormalBounds = mainWindow.getBounds();
+        if (!isEdgeSnapped) {
+          savedNormalBounds = mainWindow.getBounds();
+        }
         isCustomMaximized = true;
-        mainWindow.setBounds(getTargetDisplayWorkArea(), false);
+        isEdgeSnapped = false;
+        const currentDisplay = screen.getDisplayMatching(mainWindow.getBounds());
+        setWindowBoundsProgrammatic(currentDisplay.workArea, false);
       }
       broadcastWindowState();
       return getRuntimeState();
@@ -898,6 +1139,7 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   stopHoverPoller();
+  destroySnapPreview();
   stopUpdater();
   stopFolderSyncWatcher();
   stopAbsAudioProxy();

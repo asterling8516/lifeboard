@@ -119,8 +119,18 @@ export interface TelegramWidgetConfig {
   refreshMinutes: number;
 }
 
+export interface ObsidianVaultEntry {
+  id: string;
+  name: string;
+  path: string;
+  quickNoteFolder?: string;
+  dailyNotesFolder?: string;
+}
+
 export interface ObsidianWidgetConfig {
   vaultPath: string;
+  vaults?: ObsidianVaultEntry[];
+  activeVaultId?: string; // 'all' or vault entry id
   quickNoteFolder: string;
   dailyNotesFolder: string;
   defaultTags: string;

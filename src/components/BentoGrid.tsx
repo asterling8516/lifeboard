@@ -4,7 +4,6 @@ import {
   EyeOff,
   GripVertical,
   Maximize2,
-  Settings,
   Trash2,
 } from 'lucide-react';
 import type { AiGlobalSettings, WidgetInstance } from '../types/dashboard';
@@ -224,6 +223,15 @@ export const BentoGrid: React.FC<BentoGridProps> = ({
         const isDragging = interaction?.widgetId === widget.id;
         const hideHeader = Boolean(widget.hideHeader && !editMode);
 
+        const handleWidgetContextMenu = (e: React.MouseEvent<HTMLElement>) => {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('input, textarea, [contenteditable="true"], webview')) {
+            return;
+          }
+          e.preventDefault();
+          onOpenWidgetSettings(widget.id);
+        };
+
         return (
           <section
             key={widget.id}
@@ -237,22 +245,12 @@ export const BentoGrid: React.FC<BentoGridProps> = ({
                 : {}),
             }}
             aria-label={widget.title}
+            onContextMenu={handleWidgetContextMenu}
           >
-            {hideHeader ? (
-              <div className="widget-floating-actions">
-                <button
-                  type="button"
-                  className="btn btn-icon btn-ghost"
-                  title="Widget settings"
-                  aria-label={`Configure ${widget.title}`}
-                  onClick={() => onOpenWidgetSettings(widget.id)}
-                >
-                  <Settings size={14} />
-                </button>
-              </div>
-            ) : (
+            {hideHeader ? null : (
               <header
                 className={`widget-header${editMode ? ' drag-handle' : ''}`}
+                title="Right-click widget for settings"
                 onPointerDown={(e) => startPointerInteraction(e, widget, 'move')}
               >
                 <div className="widget-title-wrap">
@@ -269,57 +267,44 @@ export const BentoGrid: React.FC<BentoGridProps> = ({
                   )}
                   <h2 className="widget-title">{widget.title}</h2>
                 </div>
-                <div className="widget-header-actions">
-                  {editMode ? (
+                {editMode ? (
+                  <div className="widget-header-actions">
                     <span
                       className="pill"
                       style={{ fontSize: '0.7rem', padding: '1px 6px', marginRight: 4 }}
                     >
                       {widget.w}×{widget.h}
                     </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn btn-icon btn-ghost"
-                    title="Widget settings"
-                    aria-label={`Configure ${widget.title}`}
-                    onClick={() => onOpenWidgetSettings(widget.id)}
-                  >
-                    <Settings size={14} />
-                  </button>
-                  {editMode ? (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-ghost"
-                        title="Hide widget (keeps settings saved)"
-                        aria-label={`Hide ${widget.title}`}
-                        onClick={() => onHideWidget(widget.id)}
-                      >
-                        <EyeOff size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-ghost"
-                        title="Duplicate widget"
-                        aria-label={`Duplicate ${widget.title}`}
-                        onClick={() => onDuplicateWidget(widget.id)}
-                      >
-                        <Copy size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-ghost"
-                        title="Remove widget"
-                        aria-label={`Remove ${widget.title}`}
-                        style={{ color: 'var(--danger)' }}
-                        onClick={() => onRemoveWidget(widget.id)}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </>
-                  ) : null}
-                </div>
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost"
+                      title="Hide widget (keeps settings saved)"
+                      aria-label={`Hide ${widget.title}`}
+                      onClick={() => onHideWidget(widget.id)}
+                    >
+                      <EyeOff size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost"
+                      title="Duplicate widget"
+                      aria-label={`Duplicate ${widget.title}`}
+                      onClick={() => onDuplicateWidget(widget.id)}
+                    >
+                      <Copy size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-icon btn-ghost"
+                      title="Remove widget"
+                      aria-label={`Remove ${widget.title}`}
+                      style={{ color: 'var(--danger)' }}
+                      onClick={() => onRemoveWidget(widget.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ) : null}
               </header>
             )}
 
